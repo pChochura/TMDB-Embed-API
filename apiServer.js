@@ -100,8 +100,19 @@ function requireAuthentication(req, res, next) {
     return next();
   }
 
-  // Allow sync, devices, and auth endpoints to be handled by their dedicated JWT/token middleware
-  if (req.path.startsWith('/api/sync') || req.path.startsWith('/api/devices') || req.path.startsWith('/api/auth')) {
+  // Allow static UI assets, login page, and public auth endpoints
+  if (
+    req.path === '/' ||
+    req.path === '/login.js' ||
+    req.path === '/style.css' ||
+    req.path === '/favicon.ico' ||
+    req.path.startsWith('/auth/') ||
+    req.path.startsWith('/api/sync') ||
+    req.path.startsWith('/api/devices') ||
+    req.path.startsWith('/api/auth')
+  ) {
+    return next();
+  }
     return next();
   }
 
@@ -205,7 +216,7 @@ app.post('/auth/change-password', (req,res) => {
 // Protect config panel (HTML) explicitly before static middleware
 app.get('/config.html', (req,res,next) => {
   const sess = getSession(req);
-  if (!sess) return res.redirect(302, '/');
+  if (!sess && !req.user) return res.redirect(302, '/');
   res.setHeader('Cache-Control','no-store, must-revalidate');
   res.setHeader('Pragma','no-cache');
   res.setHeader('Expires','0');
