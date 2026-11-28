@@ -114,8 +114,6 @@ function requireAuthentication(req, res, next) {
   ) {
     return next();
   }
-    return next();
-  }
 
   // 2. API Key header / bearer / query
   const authHeader = req.headers["authorization"];
