@@ -14,6 +14,7 @@ const { validateStream, validateStreams } = require('./utils/streamValidator');
 const syncRouter = require('./routes/sync');
 const { router: devicesRouter } = require('./routes/devices');
 const { initDb } = require('./db');
+const { streamCache } = require('./utils/streamCache');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -412,6 +413,14 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
   const streaming = req.query.stream === '1';
   const shouldValidate = req.query.validate === '1' || req.query.check === '1';
   const clientLang = (req.query.lang || req.query.language || '').trim() || null;
+  const isPrefetch = req.query.prefetch === '1';
+  const forceRefresh = req.query.force === '1' || req.query.refresh === '1';
+  const cacheKey = streamCache.buildKey(type, tmdbId, season, episode, clientLang);
+
+  if (isPrefetch && streamCache.has(cacheKey)) {
+    return res.json({ success: true, cached: true, prefetch: true });
+  }
+
   let disconnected = false;
   let heartbeat;
   if (streaming) {
@@ -443,6 +452,59 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     }
     return filtered;
   };
+
+  const cacheHit = !config.disableCache && !forceRefresh ? streamCache.get(cacheKey) : null;
+  if (cacheHit) {
+    metrics.streamRequests++;
+    if (streaming) {
+      sendEvent('start', { tmdbId, imdbId: cacheHit.imdbId });
+      let streamedCount = 0;
+      for (const item of cacheHit.rawResults) {
+        let streams = formatStreams(item.streams);
+        if (shouldValidate) {
+          streams = await validateStreams(streams, { filterInvalid: true, expectedRuntimeMinutes: cacheHit.expectedRuntime });
+        }
+        streamedCount += streams.length;
+        sendEvent('provider', {
+          provider: item.provider,
+          durationMs: item.durationMs,
+          success: true,
+          count: streams.length,
+          streams,
+        });
+      }
+      sendEvent('complete', {
+        success: true,
+        tmdbId,
+        imdbId: cacheHit.imdbId,
+        count: streamedCount,
+        providerTimings: cacheHit.providerTimings,
+        cached: true,
+      });
+      clearInterval(heartbeat);
+      return res.end();
+    } else {
+      let streams = formatStreams(cacheHit.rawResults.map(r => r.streams).flat());
+      if (shouldValidate) {
+        streams = await validateStreams(streams, { filterInvalid: true, expectedRuntimeMinutes: cacheHit.expectedRuntime });
+      }
+      streams.sort((a, b) => {
+        const aPolish = (a.provider === 'polish' || (a.name && /polish/i.test(a.name))) ? 1 : 0;
+        const bPolish = (b.provider === 'polish' || (b.name && /polish/i.test(b.name))) ? 1 : 0;
+        return bPolish - aPolish;
+      });
+      metrics.streamsReturned += streams.length;
+      return res.json({
+        success: true,
+        tmdbId,
+        imdbId: cacheHit.imdbId,
+        count: streams.length,
+        providerTimings: cacheHit.providerTimings,
+        cached: true,
+        streams,
+      });
+    }
+  }
   try {
     metrics.streamRequests++;
     const tmdbType = type === 'movie' ? 'movie' : 'tv';
@@ -511,6 +573,27 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       }
       return r;
     }));
+
+    if (!config.disableCache) {
+      const rawResults = results.map((streams, index) => {
+        const name = selectedProviders[index];
+        return {
+          provider: name,
+          streams: streams || [],
+          durationMs: providerTimings[name] ?? null,
+        };
+      });
+      const totalStreams = rawResults.reduce((acc, r) => acc + (r.streams ? r.streams.length : 0), 0);
+      if (totalStreams > 0) {
+        streamCache.set(cacheKey, {
+          imdbId,
+          expectedRuntime,
+          providerTimings,
+          rawResults,
+        });
+      }
+    }
+
     if (streaming) {
       if (!disconnected) {
         sendEvent('complete', { success: true, tmdbId, imdbId, count: streamedCount, providerTimings });
