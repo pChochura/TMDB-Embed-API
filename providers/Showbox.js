@@ -5,6 +5,7 @@ const cheerio = require('cheerio');
 const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
+const { scoreCandidate, extractSequelNumber } = require('../utils/titleMatch');
 // Redis removed: all caching now uses filesystem only.
 
 // --- Cookie Management --- (removed unused cookieIndex/detectedOssGroup)
@@ -272,7 +273,7 @@ const validateShowboxTitle = (showboxPageTitle, tmdbMainTitle, tmdbOriginalTitle
     const normalizedPageTitle = normalizeTitleForComparison(showboxPageTitle);
 
     // Collect all TMDB titles for comparison (main, original, alternatives)
-    const titlesToCompare = [tmdbMainTitle, tmdbOriginalTitle, ...tmdbAlternativeTitles.map(alt => alt.title)]
+    const titlesToCompare = [tmdbMainTitle, tmdbOriginalTitle, ...tmdbAlternativeTitles.map(alt => (typeof alt === 'string' ? alt : alt && alt.title))]
         .filter(Boolean) // Remove any null/undefined titles
         .map(normalizeTitleForComparison); // Normalize all titles
 
@@ -282,16 +283,25 @@ const validateShowboxTitle = (showboxPageTitle, tmdbMainTitle, tmdbOriginalTitle
         return true;
     }
 
-    // Check for partial matches (e.g., "Title" in "Title: The Series" or vice versa)
-    if (titlesToCompare.some(normTmdbTitle =>
-        normTmdbTitle.length > 3 && normalizedPageTitle.length > 3 && // ensure titles aren't too short
-        (normalizedPageTitle.includes(normTmdbTitle) || normTmdbTitle.includes(normalizedPageTitle))
-    )) {
-        console.log(`  [Validation] SUCCESS: Partial match. SB: "${normalizedPageTitle}" vs TMDB: One of "${titlesToCompare.filter(t => t.length > 0).join('", "')}"`);
+    // Score using universal candidate matcher to eliminate false-positive substring includes
+    const candidate = { title: showboxPageTitle };
+    const query = {
+        title: tmdbMainTitle,
+        originalTitle: tmdbOriginalTitle,
+        aliases: tmdbAlternativeTitles.map(alt => (typeof alt === 'string' ? alt : alt && alt.title)).filter(Boolean)
+    };
+    const scored = scoreCandidate(query, candidate);
+    if (scored.disqualified) {
+        console.log(`  [Validation] FAILED: Disqualified by title match (${scored.disqualificationReason}). SB: "${normalizedPageTitle}" vs TMDB`);
+        return false;
+    }
+
+    if (scored.score >= 0.65) {
+        console.log(`  [Validation] SUCCESS: High confidence match (score ${scored.score}). SB: "${normalizedPageTitle}"`);
         return true;
     }
 
-    console.log(`  [Validation] FAILED: No strong match. SB: "${normalizedPageTitle}" vs TMDB Titles: "${titlesToCompare.filter(t => t.length > 0).join('", "')}"`);
+    console.log(`  [Validation] FAILED: No strong match (score ${scored.score}). SB: "${normalizedPageTitle}" vs TMDB Titles: "${titlesToCompare.filter(t => t.length > 0).join('", "')}"`);
     return false;
 };
 
@@ -837,17 +847,26 @@ const _searchAndExtractShowboxUrl = async (searchTerm, originalTmdbTitle, mediaY
                     score -= 10;
                 }
 
+                // Check sequel number mismatch to prevent returning sequels for original films
+                const itemSequel = extractSequelNumber(itemTitle);
+                const tmdbSequel = extractSequelNumber(originalTmdbTitle);
+                if (itemSequel !== null && tmdbSequel === null && itemSequel >= 2) {
+                    score -= 40;
+                } else if (itemSequel !== null && tmdbSequel !== null && itemSequel !== tmdbSequel) {
+                    score -= 40;
+                }
+
                 // YEAR MATCHING - now much more important
                 if (mediaYear && itemYear) {
-                    if (mediaYear === itemYear) {
-                        score += 18; // MUCH stronger bonus for exact year match
+                    const yearDiff = Math.abs(parseInt(mediaYear) - parseInt(itemYear));
+                    if (yearDiff === 0) {
+                        score += 18; // Strong bonus for exact year match
+                    } else if (yearDiff === 1) {
+                        score += 5; // Moderate bonus for festival/streaming offset
                     } else {
-                        // Penalty for year mismatch, larger for bigger differences
-                        const yearDiff = Math.abs(parseInt(mediaYear) - parseInt(itemYear));
-                        if (yearDiff <= 1) {
-                            score -= 3; // Small penalty for 1 year difference
-                        } else if (yearDiff <= 3) {
-                            score -= 10; // Medium penalty for 2-3 year difference
+                        score -= 30; // Heavy penalty for year difference > 1 to reject remakes/reboots
+                    }
+                }
                         } else {
                             score -= 20; // Large penalty for > 3 year difference
                         }

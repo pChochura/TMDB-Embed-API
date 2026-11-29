@@ -141,6 +141,30 @@ function parseM3u8Duration(text) {
 }
 
 /**
+ * Extract the first variant playlist URL from a master M3U8 playlist
+ */
+function extractFirstVariantUrl(m3u8Text, masterUrl) {
+  if (!m3u8Text || typeof m3u8Text !== 'string') return null;
+  const lines = m3u8Text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.startsWith('#EXT-X-STREAM-INF')) {
+      for (let j = i + 1; j < lines.length; j++) {
+        const nextLine = lines[j].trim();
+        if (nextLine && !nextLine.startsWith('#')) {
+          try {
+            return new URL(nextLine, masterUrl).toString();
+          } catch {
+            return nextLine;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Check direct HLS playlist (.m3u8) validity
  */
 function checkM3u8Content(text, options = {}) {
@@ -217,6 +241,32 @@ async function validateStream(stream, options = {}) {
   const url = typeof stream === 'string' ? stream : stream?.url;
   if (!url || typeof url !== 'string') {
     return { valid: false, status: 'invalid_url', reason: 'missing_or_invalid_url', url: url || '' };
+  }
+
+  // Pre-filter on stream title/metadata before network calls
+  const streamTitle = (typeof stream === 'object' && stream !== null)
+    ? `${stream.title || ''} ${stream.name || ''}`
+    : '';
+
+  if (streamTitle) {
+    const isMovie = options.type === 'movie';
+    if (isMovie) {
+      if (/\b(?:official\s+trailer|teaser\s+trailer|trailer\s*#?\d*|teaser|bloopers?|deleted\s+scenes?|featurette|behind\s+the\s+scenes|preview\s+clip)\b/i.test(streamTitle)) {
+        return { valid: false, status: 'invalid_media', reason: 'trailer_or_sample_detected', url };
+      }
+      if (/\b(?:s\d{1,2}\s*[ex]\s*\d{1,2}|season\s*\d+\s*(?:episode|ep)?\s*\d*)\b/i.test(streamTitle)) {
+        return { valid: false, status: 'invalid_media', reason: 'tv_episode_for_movie', url };
+      }
+    } else if (options.type === 'series' && options.season != null && options.episode != null) {
+      const seMatch = streamTitle.match(/\b[sS](\d{1,2})\s*[eE](\d{1,2})\b/);
+      if (seMatch) {
+        const s = parseInt(seMatch[1], 10);
+        const e = parseInt(seMatch[2], 10);
+        if (s !== options.season || e !== options.episode) {
+          return { valid: false, status: 'invalid_media', reason: 'season_episode_mismatch', url };
+        }
+      }
+    }
   }
 
   const {
@@ -299,10 +349,50 @@ async function validateStream(stream, options = {}) {
       }
 
       if (url.includes('.m3u8')) {
-        const m3u8Check = checkM3u8Content(res.data, options);
+        let m3u8Check = checkM3u8Content(res.data, options);
+        if (m3u8Check.valid && !m3u8Check.durationSec && res.data.includes('#EXT-X-STREAM-INF') && options.resolveVariants !== false) {
+          const variantUrl = extractFirstVariantUrl(res.data, url);
+          if (variantUrl && variantUrl !== url) {
+            try {
+              const variantRes = await axiosInstance.get(variantUrl, {
+                headers: reqHeaders,
+                timeout,
+                responseType: 'text',
+                validateStatus: status => status < 500
+              });
+              if (variantRes.status === 200 || variantRes.status === 206) {
+                const subCheck = checkM3u8Content(variantRes.data, options);
+                if (!subCheck.valid) {
+                  m3u8Check = subCheck;
+                }
+              }
+            } catch {
+              // Ignore variant resolution failure, keep master playlist valid
+            }
+          }
+        }
         const result = { ...m3u8Check, url };
         setCache(url, result);
         return result;
+      }
+
+      // Check Content-Range / Content-Length for MP4/MKV to detect tiny files / trailers
+      const contentRange = res.headers && (res.headers['content-range'] || res.headers['Content-Range']);
+      let totalBytes = null;
+      if (contentRange) {
+        const match = String(contentRange).match(/\/(\d+)$/);
+        if (match) totalBytes = parseInt(match[1], 10);
+      } else if (res.headers && (res.headers['content-length'] || res.headers['Content-Length']) && res.status === 200) {
+        totalBytes = parseInt(res.headers['content-length'] || res.headers['Content-Length'], 10);
+      }
+
+      const expectedRuntimeMinutes = options.expectedRuntimeMinutes || (options.expectedRuntime ? options.expectedRuntime : null);
+      if (totalBytes && expectedRuntimeMinutes && expectedRuntimeMinutes > 20) {
+        if (totalBytes < 40 * 1024 * 1024) {
+          const result = { valid: false, status: 'invalid_media', reason: 'trailer_or_sample_detected', totalBytes, url };
+          setCache(url, result);
+          return result;
+        }
       }
 
       const result = { valid: true, status: 'valid', url };
@@ -411,6 +501,7 @@ module.exports = {
   checkGenericEmbedHtml,
   checkM3u8Content,
   parseM3u8Duration,
+  extractFirstVariantUrl,
   clearValidationCache,
   getValidationCacheStats,
   DEFAULT_CACHE_TTL_MS

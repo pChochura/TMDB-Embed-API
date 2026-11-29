@@ -97,6 +97,40 @@ test('titleMatch hard constraints and validation', async (t) => {
     assert.equal(scored.disqualificationReason, 'duration_mismatch');
   });
 
+  await t.test('disqualifies candidate with sequel number when query has no sequel number', () => {
+    const query = {
+      title: 'Avatar',
+      type: 'movie',
+      year: 2009,
+    };
+    const candidate = {
+      title: 'Avatar 2',
+      type: 'movie',
+      year: 2009,
+    };
+    const scored = scoreCandidate(query, candidate);
+    assert.equal(scored.score, 0);
+    assert.equal(scored.disqualified, true);
+    assert.equal(scored.disqualificationReason, 'sequel_mismatch');
+  });
+
+  await t.test('disqualifies candidate missing sequel number when query is a sequel', () => {
+    const query = {
+      title: 'Iron Man 2',
+      type: 'movie',
+      year: 2010,
+    };
+    const candidate = {
+      title: 'Iron Man',
+      type: 'movie',
+      year: 2010,
+    };
+    const scored = scoreCandidate(query, candidate);
+    assert.equal(scored.score, 0);
+    assert.equal(scored.disqualified, true);
+    assert.equal(scored.disqualificationReason, 'sequel_mismatch');
+  });
+
   await t.test('findBestMatch rejects all candidates if only mismatched ones exist', () => {
     const query = {
       title: 'Halloween',

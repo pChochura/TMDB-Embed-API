@@ -301,8 +301,83 @@ function applyFilters(streams, providerName, minQualitiesConfig, excludeCodecsCo
   return filtered;
 }
 
+const { extractSequelNumber } = require('./titleMatch');
+
+function filterFalsePositives(streams, meta = {}) {
+  if (!Array.isArray(streams) || streams.length === 0) return [];
+  const {
+    type = 'movie',
+    season = null,
+    episode = null,
+    title = null,
+    originalTitle = null,
+    runtime = null
+  } = meta;
+
+  const qSequel = title ? extractSequelNumber(title) : null;
+  const origSequel = originalTitle ? extractSequelNumber(originalTitle) : null;
+  const effectiveExpectedSequel = qSequel !== null ? qSequel : origSequel;
+
+  const TRAILER_REGEX = /\b(?:official\s+trailer|teaser\s+trailer|trailer\s*#?\d*|teaser|sample|bloopers?|deleted\s+scenes?|featurette|behind\s+the\s+scenes|preview\s+clip)\b/i;
+  const TV_EPISODE_REGEX = /\b(?:s\d{1,2}\s*[ex]\s*\d{1,2}|season\s*\d+\s*(?:episode|ep)?\s*\d*)\b/i;
+  const SE_MATCH_REGEX = /\b[sS](\d{1,2})\s*[eE](\d{1,2})\b/;
+
+  return streams.filter(s => {
+    if (!s || !s.url) return false;
+    const streamTitle = `${s.title || ''} ${s.name || ''}`;
+
+    // 1. Trailer check
+    if ((type === 'movie' || (runtime && runtime > 15)) && TRAILER_REGEX.test(streamTitle)) {
+      return false;
+    }
+
+    // 2. TV episode returned for movie request
+    if (type === 'movie' && TV_EPISODE_REGEX.test(streamTitle)) {
+      return false;
+    }
+
+    // 3. Wrong season/episode for series request
+    if (type === 'series' && season != null && episode != null) {
+      const seMatch = streamTitle.match(SE_MATCH_REGEX);
+      if (seMatch) {
+        const itemSeason = parseInt(seMatch[1], 10);
+        const itemEpisode = parseInt(seMatch[2], 10);
+        if (itemSeason !== season || itemEpisode !== episode) {
+          return false;
+        }
+      }
+    }
+
+    // 4. Duration check if stream has explicit duration
+    if (runtime && s.duration) {
+      const expectedSec = runtime * 60;
+      if (expectedSec > 15 * 60 && s.duration < 15 * 60) {
+        return false;
+      }
+      const ratio = s.duration / expectedSec;
+      if (ratio < 0.60 || ratio > 1.45) {
+        return false;
+      }
+    }
+
+    // 5. Sequel mismatch check
+    if (streamTitle && (title || originalTitle)) {
+      const sSequel = extractSequelNumber(streamTitle);
+      if (effectiveExpectedSequel === null && sSequel !== null && sSequel >= 2) {
+        return false;
+      }
+      if (effectiveExpectedSequel !== null && sSequel !== null && sSequel !== effectiveExpectedSequel) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+}
+
 module.exports = {
   applyFilters,
+  filterFalsePositives,
   parseQuality,
   filterByMinQuality,
   filterByCodecs,

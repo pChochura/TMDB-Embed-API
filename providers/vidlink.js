@@ -55,7 +55,7 @@ async function getVidlinkStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
                 url: entry.url,
                 quality: qualityKey,
                 provider: 'Vidlink',
-                headers: { 'Referer': 'https://vidlink.pro' }
+                headers: entry.headers || {}
             }));
 
         if (streams.length === 0) {

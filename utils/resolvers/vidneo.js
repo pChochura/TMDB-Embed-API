@@ -55,7 +55,6 @@ async function resolveVidneoStreamUrl(embedUrl, options = {}) {
       return streamUrl;
     }
 
-    vidneoDirectCache.set(videoId, { url: embedUrl, ts: Date.now() });
     return embedUrl;
   } catch (err) {
     return embedUrl;

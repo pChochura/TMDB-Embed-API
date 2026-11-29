@@ -314,3 +314,40 @@ test('streamValidator validateStreams filters invalid streams in parallel', asyn
   assert.equal(annotated[1].validation.reason, 'premium_required');
   assert.equal(annotated[2].validation.valid, true);
 });
+
+test('streamValidator pre-filters trailers and TV episodes when movie requested', async () => {
+  const trailerStream = { title: 'Gladiator Official Trailer 1080p', url: 'https://example.com/stream1.m3u8' };
+  const resTrailer = await validateStream(trailerStream, { type: 'movie' });
+  assert.equal(resTrailer.valid, false);
+  assert.equal(resTrailer.reason, 'trailer_or_sample_detected');
+
+  const tvStream = { title: 'Fargo S01E01 720p', url: 'https://example.com/stream2.m3u8' };
+  const resTv = await validateStream(tvStream, { type: 'movie' });
+  assert.equal(resTv.valid, false);
+  assert.equal(resTv.reason, 'tv_episode_for_movie');
+
+  const wrongEpStream = { title: 'Breaking Bad S02E01', url: 'https://example.com/stream3.m3u8' };
+  const resWrongEp = await validateStream(wrongEpStream, { type: 'series', season: 2, episode: 5 });
+  assert.equal(resWrongEp.valid, false);
+  assert.equal(resWrongEp.reason, 'season_episode_mismatch');
+});
+
+test('streamValidator detects tiny MP4 as trailer when movie runtime is long', async () => {
+  const mockAxios = {
+    get: async () => ({
+      status: 206,
+      headers: {
+        'content-type': 'video/mp4',
+        'content-range': 'bytes 0-2048/10485760' // 10MB total
+      },
+      data: 'mp4bytes'
+    })
+  };
+
+  const res = await validateStream(
+    { title: 'The Matrix (1999)', url: 'https://example.com/matrix.mp4' },
+    { type: 'movie', expectedRuntimeMinutes: 136, axiosInstance: mockAxios, skipCache: true }
+  );
+  assert.equal(res.valid, false);
+  assert.equal(res.reason, 'trailer_or_sample_detected');
+});

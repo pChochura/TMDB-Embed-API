@@ -6,6 +6,24 @@ const QUALITY_TAGS =
 
 const STOP_WORDS = new Set(['the', 'a', 'an', 'of', 'in', 'at', 'to', 'with', 'and', 'or', 'for', 'on']);
 
+const WORD_NUMS = {
+  one: 1, two: 2, three: 3, four: 4, five: 5,
+  six: 6, seven: 7, eight: 8, nine: 9, ten: 10
+};
+
+const ROMAN_NUMS = {
+  i: 1, ii: 2, iii: 3, iv: 4, v: 5,
+  vi: 6, vii: 7, viii: 8, ix: 9, x: 10
+};
+
+function parseSequelNum(str) {
+  if (!str) return null;
+  const num = parseInt(str, 10);
+  if (!isNaN(num)) return num;
+  const lower = str.toLowerCase();
+  return ROMAN_NUMS[lower] || WORD_NUMS[lower] || null;
+}
+
 function baseNormalize(s) {
   return s
     .toLowerCase()
@@ -17,6 +35,26 @@ function baseNormalize(s) {
 
 function normalizeStripQuality(s) {
   return baseNormalize(String(s).replace(QUALITY_TAGS, ' '));
+}
+
+function extractSequelNumber(title) {
+  if (!title || typeof title !== 'string') return null;
+  const stripped = normalizeStripQuality(title)
+    .replace(/\b(19\d\d|20\d\d)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Match "part 2", "part ii", "part two", "chapter 3", "vol 2", etc.
+  const partMatch = stripped.match(/\b(?:part|chapter|vol|volume)\s*(\d+|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
+  if (partMatch) {
+    return parseSequelNum(partMatch[1]);
+  }
+  // Match trailing number or roman numeral: "iron man 2", "halloween ii", "saw iv"
+  const trailingMatch = stripped.match(/\b(\d+|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)$/i);
+  if (trailingMatch) {
+    return parseSequelNum(trailingMatch[1]);
+  }
+  return null;
 }
 
 function tokenize(s) {
@@ -74,15 +112,24 @@ function scoreTitleText(query, candidate) {
   const fuzzy = 0.5 * tokenJaccardOf() + 0.5 * diceCoefficient(nq, nc);
 
   const qSig = significantTokens(nq);
-  const cSigSet = new Set(significantTokens(nc));
-  const wholeWord = qSig.length === 0 ? 0 : qSig.filter((w) => cSigSet.has(w)).length / qSig.length;
+  const cSig = significantTokens(nc);
+  const cSigSet = new Set(cSig);
+  const qSigSet = new Set(qSig);
+  const qInC = qSig.length === 0 ? 0 : qSig.filter((w) => cSigSet.has(w)).length / qSig.length;
+  const cInQ = cSig.length === 0 ? 0 : cSig.filter((w) => qSigSet.has(w)).length / cSig.length;
+  const wholeWord = (qInC + cInQ) / 2;
 
   let startsWith = 0;
-  if (nc.startsWith(nq) || nq.startsWith(nc)) startsWith = 1;
-  else {
+  if (nc === nq) {
+    startsWith = 1;
+  } else if (nc.startsWith(nq) || nq.startsWith(nc)) {
+    const minLen = Math.min(qSig.length, cSig.length);
+    const maxLen = Math.max(qSig.length, cSig.length, 1);
+    startsWith = minLen / maxLen;
+  } else {
     const qFirst = nq.split(' ')[0];
     const cFirst = nc.split(' ')[0];
-    if (qFirst && cFirst && qFirst === cFirst) startsWith = 0.5;
+    if (qFirst && cFirst && qFirst === cFirst) startsWith = 0.5 * (1 / Math.max(qSig.length, cSig.length, 1));
   }
 
   const score = exact * 0.35 + normalized * 0.25 + fuzzy * 0.2 + wholeWord * 0.1 + startsWith * 0.1;
@@ -176,8 +223,27 @@ function scoreCandidate(query, candidate) {
   const hasDurationMismatch = duration === 0;
   // 4. Media type mismatch (e.g. movie vs series)
   const hasTypeMismatch = query.type && candidate.type && query.type !== candidate.type;
+  // 5. Sequel mismatch: candidate has sequel number that query does not have, or numbers differ
+  const qSequel = extractSequelNumber(query.title);
+  const cSequel = extractSequelNumber(candidate.title);
+  let hasSequelMismatch = false;
+  if (qSequel !== null && cSequel !== null && qSequel !== cSequel) {
+    hasSequelMismatch = true;
+  } else if (qSequel === null && cSequel !== null && cSequel >= 2) {
+    const allQueryTitles = [query.title, query.originalTitle, ...(query.aliases || [])].filter(Boolean);
+    const anyAliasHasSequel = allQueryTitles.some((t) => extractSequelNumber(t) === cSequel);
+    if (!anyAliasHasSequel) {
+      hasSequelMismatch = true;
+    }
+  } else if (qSequel !== null && qSequel >= 2 && cSequel === null) {
+    const allCandTitles = [candidate.title, candidate.originalTitle, ...(candidate.aliases || [])].filter(Boolean);
+    const anyCandHasSequel = allCandTitles.some((t) => extractSequelNumber(t) === qSequel);
+    if (!anyCandHasSequel) {
+      hasSequelMismatch = true;
+    }
+  }
 
-  const isDisqualified = hasSeasonMismatch || hasYearMismatch || hasDurationMismatch || hasTypeMismatch;
+  const isDisqualified = hasSeasonMismatch || hasYearMismatch || hasDurationMismatch || hasTypeMismatch || hasSequelMismatch;
   const disqualificationReason = hasSeasonMismatch
     ? 'season_episode_mismatch'
     : hasYearMismatch
@@ -186,6 +252,8 @@ function scoreCandidate(query, candidate) {
     ? 'duration_mismatch'
     : hasTypeMismatch
     ? 'type_mismatch'
+    : hasSequelMismatch
+    ? 'sequel_mismatch'
     : null;
 
   if (isDisqualified) {
@@ -335,4 +403,4 @@ function buildRetryTitleVariants(opts) {
   return [...new Set(variants)];
 }
 
-module.exports = { findBestMatch, findBestMatchWithRetry, buildRetryTitleVariants, scoreCandidate, scoreDuration, normalizeStripQuality };
+module.exports = { findBestMatch, findBestMatchWithRetry, buildRetryTitleVariants, scoreCandidate, scoreDuration, normalizeStripQuality, extractSequelNumber };

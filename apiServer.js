@@ -8,7 +8,7 @@ const path = require('path');
 const { listProviders, getProvider, getCookieStats } = require('./providers/registry');
 const { createProxyRoutes, processStreamsForProxy } = require('./proxy/proxyServer');
 const { resolveImdbId, getDetails } = require('./utils/tmdb');
-const { applyFilters } = require('./utils/streamFilters');
+const { applyFilters, filterFalsePositives } = require('./utils/streamFilters');
 const { isFfmpegAvailable, streamRemux } = require('./utils/remux');
 const { validateStream, validateStreams } = require('./utils/streamValidator');
 const syncRouter = require('./routes/sync');
@@ -436,13 +436,22 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
   const sendEvent = (event, data) => {
     if (!disconnected && !res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
-  const formatStreams = streams => {
+  const formatStreams = (streams, meta = {}) => {
     const allowedLangs = req.query.allowedLanguages
       ? req.query.allowedLanguages.split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean)
       : (req.query.filterLang === '1' && clientLang)
       ? [clientLang]
       : config.allowedLanguages;
     let filtered = applyFilters(streams, 'aggregate', config.minQualities, config.excludeCodecs, allowedLangs, config.excludeLanguages);
+    filtered = filterFalsePositives(filtered, {
+      type,
+      season,
+      episode,
+      title: meta.title || null,
+      originalTitle: meta.originalTitle || null,
+      year: meta.year || null,
+      runtime: meta.runtime || null
+    });
     if (config.enableProxy) {
       const serverUrl = `${req.protocol}://${req.get('host')}`;
       filtered = processStreamsForProxy(filtered, serverUrl);
@@ -458,9 +467,9 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       sendEvent('start', { tmdbId, imdbId: cacheHit.imdbId });
       let streamedCount = 0;
       for (const item of cacheHit.rawResults) {
-        let streams = formatStreams(item.streams);
+        let streams = formatStreams(item.streams, { runtime: cacheHit.expectedRuntime });
         if (shouldValidate) {
-          streams = await validateStreams(streams, { filterInvalid: true, expectedRuntimeMinutes: cacheHit.expectedRuntime });
+          streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: cacheHit.expectedRuntime });
         }
         streamedCount += streams.length;
         sendEvent('provider', {
@@ -482,9 +491,9 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       clearInterval(heartbeat);
       return res.end();
     } else {
-      let streams = formatStreams(cacheHit.rawResults.map(r => r.streams).flat());
+      let streams = formatStreams(cacheHit.rawResults.map(r => r.streams).flat(), { runtime: cacheHit.expectedRuntime });
       if (shouldValidate) {
-        streams = await validateStreams(streams, { filterInvalid: true, expectedRuntimeMinutes: cacheHit.expectedRuntime });
+        streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: cacheHit.expectedRuntime });
       }
       streams.sort((a, b) => {
         const aPolish = (a.provider === 'polish' || (a.name && /polish/i.test(a.name))) ? 1 : 0;
@@ -530,6 +539,13 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
     const providerTimings = {};
     let streamedCount = 0;
     if (streaming) sendEvent('start', { tmdbId, imdbId });
+    const requestMeta = {
+      title: expectedTitle,
+      originalTitle,
+      year: expectedYear,
+      runtime: expectedRuntime
+    };
+
     const results = await Promise.all(selectedProviders.map(async name => {
       const prov = getProvider(name);
       if (!prov || !prov.enabled) return [];
@@ -561,9 +577,9 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
         return [];
       }
       if (streaming && !disconnected) {
-        let streams = formatStreams(r);
+        let streams = formatStreams(r, requestMeta);
         if (shouldValidate) {
-          streams = await validateStreams(streams, { filterInvalid: true, expectedRuntimeMinutes: expectedRuntime });
+          streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: expectedRuntime });
         }
         streamedCount += streams.length;
         metrics.streamsReturned += streams.length;
@@ -599,9 +615,9 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       }
       return;
     }
-    let streams = formatStreams(results.flat());
+    let streams = formatStreams(results.flat(), requestMeta);
     if (shouldValidate) {
-      streams = await validateStreams(streams, { filterInvalid: true, expectedRuntimeMinutes: expectedRuntime });
+      streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: expectedRuntime });
     }
     streams.sort((a, b) => {
       const aPolish = (a.provider === 'polish' || (a.name && /polish/i.test(a.name))) ? 1 : 0;
@@ -675,8 +691,17 @@ app.get('/api/streams/:provider/:type/:tmdbId', async (req,res) => {
       ? [clientLang]
       : config.allowedLanguages;
     streams = applyFilters(streams, prov.name, config.minQualities, config.excludeCodecs, allowedLangs, config.excludeLanguages);
+    streams = filterFalsePositives(streams, {
+      type,
+      season,
+      episode,
+      title: expectedTitle,
+      originalTitle,
+      year: expectedYear,
+      runtime: expectedRuntime
+    });
     if (req.query.validate === '1' || req.query.check === '1') {
-      streams = await validateStreams(streams, { filterInvalid: true, expectedRuntimeMinutes: expectedRuntime });
+      streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: expectedRuntime });
     }
     metrics.streamsReturned += streams.length;
     if (config.enableProxy) {
