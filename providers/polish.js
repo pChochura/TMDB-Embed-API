@@ -331,7 +331,13 @@ async function scrapeCDA(query, options = {}) {
       responseType: 'text'
     });
     if (!res || !res.data) return [];
-    return parseCDASearchResults(res.data, isKidsOrAnimation);
+    const streams = parseCDASearchResults(res.data, isKidsOrAnimation);
+    const targetBase = cleanColonTitle(String(query).replace(/\b(lektor|napisy|dubbing|pl|\d{4})\b/gi, '').trim());
+    if (!targetBase) return streams;
+    return streams.filter(s => {
+      const title = s.title || '';
+      return matchesQuery(title, targetBase) || matchesQuery(s.name || '', targetBase);
+    });
   } catch (err) {
     console.warn(`[Polish/CDA] Search error for "${query}":`, err.message);
     return [];

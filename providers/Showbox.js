@@ -866,11 +866,6 @@ const _searchAndExtractShowboxUrl = async (searchTerm, originalTmdbTitle, mediaY
                     } else {
                         score -= 30; // Heavy penalty for year difference > 1 to reject remakes/reboots
                     }
-                }
-                        } else {
-                            score -= 20; // Large penalty for > 3 year difference
-                        }
-                    }
                 } else if (mediaYear && !itemYear) {
                     // If we have a year but the item doesn't, apply a small penalty
                     score -= 5;

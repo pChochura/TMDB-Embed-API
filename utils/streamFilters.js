@@ -371,6 +371,12 @@ function filterFalsePositives(streams, meta = {}) {
       }
     }
 
+    // 6. Adult / troll filename check (e.g. vidzee bigtits.m3u8 on non-adult requests)
+    const streamUrlLower = (s.url || '').toLowerCase();
+    if (/\b(?:bigtits|xvideos|pornhub|redtube|spankbang|youporn|xnxx)\b/i.test(streamUrlLower)) {
+      return false;
+    }
+
     return true;
   });
 }
