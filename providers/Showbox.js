@@ -2017,7 +2017,7 @@ const getStreamsFromTmdbId = async (tmdbType, tmdbId, seasonNum = null, episodeN
                         const filename = key5FromDirectSource || directFilename;
                         const streamTitle = `${baseStreamTitle} - ${source.label}`;
                         streamsFromThisShareInfo.push({
-                            name: streamTitle,
+                            name: 'Febbox Direct',
                             title: filename ? `${streamTitle}\n${filename}` : streamTitle,
                             filename: filename || undefined,
                             url: source.url,
@@ -2050,7 +2050,7 @@ const getStreamsFromTmdbId = async (tmdbType, tmdbId, seasonNum = null, episodeN
                             const filename = source.detailedFilename || fidFilename;
                             const streamTitle = `${baseStreamTitle} - ${source.label}`;
                             streamsFromThisShareInfo.push({
-                                name: streamTitle,
+                                name: 'Febbox FID',
                                 title: filename ? `${streamTitle}\n${filename}` : streamTitle,
                                 filename: filename || undefined,
                                 url: source.url,
@@ -2259,7 +2259,7 @@ const processShowWithSeasonsEpisodes = async (febboxUrl, showboxTitle, seasonNum
                 const filename = key5FromDirectSource || directFilename;
                 const streamTitle = `${showboxTitle} - ${source.label}`;
                 streamsForThisCall.push({ // MODIFIED: Push to streamsForThisCall
-                    name: streamTitle,
+                    name: 'Febbox Direct',
                     title: filename ? `${streamTitle}\n${filename}` : streamTitle,
                     filename: filename || undefined,
                     url: source.url,
@@ -2286,7 +2286,7 @@ const processShowWithSeasonsEpisodes = async (febboxUrl, showboxTitle, seasonNum
                     const filename = source.detailedFilename || fidFilename;
                     const streamTitle = `${showboxTitle} - ${source.label}`;
                     streamsForThisCall.push({ // MODIFIED: Push to streamsForThisCall
-                        name: streamTitle,
+                        name: 'Febbox FID',
                         title: filename ? `${streamTitle}\n${filename}` : streamTitle,
                         filename: filename || undefined,
                         url: source.url,
@@ -2573,7 +2573,7 @@ const processShowWithSeasonsEpisodes = async (febboxUrl, showboxTitle, seasonNum
 
                     const streamTitle = `${showboxTitle} - S${seasonNum}${episodeNum && selectedEpisode && fid === selectedEpisode.fid ? `E${episodeNum}` : (episodeDetail ? `E${episodeDetail.episodeNum}` : '')} - ${episodeName} - ${source.label}`;
                     streamsForThisCall.push({ // MODIFIED: Push to streamsForThisCall
-                        name: streamTitle,
+                        name: 'Febbox FID',
                         title: streamTitle,
                         url: source.url,
                         quality: parseQualityFromLabel(source.label),
