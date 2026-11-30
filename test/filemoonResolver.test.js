@@ -210,3 +210,35 @@ test('resolveFilemoonStreamUrl end-to-end resolution', async (t) => {
     assert.strictEqual(fallback, 'https://filemoon.sx/e/broken999');
   });
 });
+
+test('Filemoon / SprintCDN M3U8 proxy rewriting', async (t) => {
+  const { rewriteM3u8 } = require('../proxy/proxyServer');
+
+  await t.test('rewrites master playlist media, iframes, and sub-playlists to m3u8-proxy', () => {
+    const masterM3u8 = `#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio0",NAME="Polski",LANGUAGE="pl",URI="https://edge2-waw-sprintcdn.r66nv9ed.com/hls/audio.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs0",NAME="Polski",LANGUAGE="pl",URI="https://edge2-waw-sprintcdn.r66nv9ed.com/hls/sub.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080
+https://edge2-waw-sprintcdn.r66nv9ed.com/hls/video.m3u8`;
+
+    const rewritten = rewriteM3u8(masterM3u8, 'https://edge2-waw-sprintcdn.r66nv9ed.com/hls/master.m3u8', 'http://127.0.0.1:8787', {});
+
+    assert.ok(rewritten.includes('URI="http://127.0.0.1:8787/m3u8-proxy?url=https%3A%2F%2Fedge2-waw-sprintcdn.r66nv9ed.com%2Fhls%2Faudio.m3u8'));
+    assert.ok(rewritten.includes('URI="http://127.0.0.1:8787/m3u8-proxy?url=https%3A%2F%2Fedge2-waw-sprintcdn.r66nv9ed.com%2Fhls%2Fsub.m3u8'));
+    assert.ok(rewritten.includes('http://127.0.0.1:8787/m3u8-proxy?url=https%3A%2F%2Fedge2-waw-sprintcdn.r66nv9ed.com%2Fhls%2Fvideo.m3u8'));
+  });
+
+  await t.test('rewrites media chunks (TS and VTT) to ts-proxy', () => {
+    const subM3u8 = `#EXTM3U
+#EXT-X-TARGETDURATION:10
+#EXTINF:10.0,
+seg-1.ts
+#EXTINF:10.0,
+https://edge2-waw-sprintcdn.r66nv9ed.com/hls/seg-2.vtt`;
+
+    const rewritten = rewriteM3u8(subM3u8, 'https://edge2-waw-sprintcdn.r66nv9ed.com/hls/video.m3u8', 'http://127.0.0.1:8787', {});
+
+    assert.ok(rewritten.includes('http://127.0.0.1:8787/ts-proxy?url=https%3A%2F%2Fedge2-waw-sprintcdn.r66nv9ed.com%2Fhls%2Fseg-1.ts'));
+    assert.ok(rewritten.includes('http://127.0.0.1:8787/ts-proxy?url=https%3A%2F%2Fedge2-waw-sprintcdn.r66nv9ed.com%2Fhls%2Fseg-2.vtt'));
+  });
+});

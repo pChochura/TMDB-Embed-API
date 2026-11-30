@@ -197,14 +197,18 @@ async function searchObejrzyj(params = {}, options = {}) {
         // keep embed fallback
       }
 
-      streams.push({
+      const streamObj = {
         name: `Polish [${hosterName}]`,
         title: `${tag} ${matchedItem.name || query} - ${quality}`,
         url: streamUrl,
         quality: quality,
         provider: 'polish',
         headers
-      });
+      };
+      if (streamUrl.includes('sprintcdn') || streamUrl.includes('r66nv9ed.com') || streamUrl.includes('byse')) {
+        streamObj.proxy = true;
+      }
+      streams.push(streamObj);
     }
 
     return streams;

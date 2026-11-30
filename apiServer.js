@@ -402,6 +402,41 @@ app.get('/api/providers/:name', (req,res) => {
   res.json({ success:true, provider:{ name: p.name, enabled: p.enabled } });
 });
 
+function isIpLockedStream(url) {
+  if (!url || typeof url !== 'string') return false;
+  const lower = url.toLowerCase();
+  return lower.includes('sprintcdn') ||
+    lower.includes('r66nv9ed.com') ||
+    lower.includes('bysekoze.com') ||
+    lower.includes('/hls2/');
+}
+
+function applyStreamProxy(streams, req) {
+  if (!Array.isArray(streams) || streams.length === 0) return streams;
+  const serverUrl = process.env.PUBLIC_URL || process.env.SERVER_URL || `${req.protocol}://${req.get('host')}`;
+  if (config.enableProxy) {
+    const proxied = processStreamsForProxy(streams, serverUrl);
+    return proxied.map(s => {
+      if (s && typeof s === 'object') {
+        const { headers, ...rest } = s;
+        return rest;
+      }
+      return s;
+    });
+  }
+
+  // Auto-proxy streams from hosts known to be IP-locked to the resolver server
+  return streams.map(s => {
+    if (!s || !s.url) return s;
+    if (s.proxy || isIpLockedStream(s.url)) {
+      const proxied = processStreamsForProxy([s], serverUrl)[0];
+      const { headers, ...rest } = proxied;
+      return rest;
+    }
+    return s;
+  });
+}
+
 // Aggregate streams across all enabled providers
 app.get('/api/streams/:type/:tmdbId', async (req,res) => {
   const { type, tmdbId } = req.params;
@@ -453,11 +488,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       runtime: meta.runtime || null,
       allowEmbeds: req.query.allowEmbeds === '1' || req.query.embeds === '1'
     });
-    if (config.enableProxy) {
-      const serverUrl = `${req.protocol}://${req.get('host')}`;
-      filtered = processStreamsForProxy(filtered, serverUrl);
-      filtered = filtered.map(s => { if (s && typeof s === 'object') { const { headers, ...rest } = s; return rest; } return s; });
-    }
+    filtered = applyStreamProxy(filtered, req);
     return filtered;
   };
 
@@ -705,11 +736,7 @@ app.get('/api/streams/:provider/:type/:tmdbId', async (req,res) => {
       streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: expectedRuntime });
     }
     metrics.streamsReturned += streams.length;
-    if (config.enableProxy) {
-      const serverUrl = `${req.protocol}://${req.get('host')}`;
-      streams = processStreamsForProxy(streams, serverUrl);
-      streams = streams.map(s => { if (s && typeof s === 'object') { const { headers, ...rest } = s; return rest; } return s; });
-    }
+    streams = applyStreamProxy(streams, req);
     res.json({ success:true, provider: prov.name, tmdbId, imdbId, count: streams.length, providerTimings, streams });
   } catch (e) {
     metrics.lastError = e.message;

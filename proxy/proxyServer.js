@@ -87,6 +87,9 @@ function inferContentType(upstreamCT, targetUrl) {
     if (/\.mp4(\?|$)/i.test(targetUrl)) return 'video/mp4';
     if (/\.m3u8(\?|$)/i.test(targetUrl)) return 'application/vnd.apple.mpegurl';
     if (/\.ts(\?|$)/i.test(targetUrl)) return 'video/mp2t';
+    if (/\.vtt(\?|$)/i.test(targetUrl)) return 'text/vtt';
+    if (/\.m4s(\?|$)/i.test(targetUrl)) return 'video/iso.segment';
+    if (/\.aac(\?|$)/i.test(targetUrl)) return 'audio/aac';
     return 'application/octet-stream';
 }
 
@@ -136,20 +139,22 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
                 if (uriMatch) {
                     try {
                         const mediaUrl = new URL(uriMatch[1], targetUrl).href;
-                        const proxyUrl = `${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(mediaUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`;
+                        const proxyUrl = /\.m3u8(\?|$)/i.test(mediaUrl)
+                            ? `${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(mediaUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`
+                            : `${baseProxyUrl}/ts-proxy?url=${encodeURIComponent(mediaUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`;
                         out.push(line.replace(uriMatch[1], proxyUrl));
                     } catch { out.push(line); }
                 } else out.push(line);
             } else out.push(line);
         } else if (line.trim()) {
             try {
-                const abs = new URL(line, targetUrl).href;
+                const abs = new URL(line.trim(), targetUrl).href;
                 if (/\.m3u8(\?|$)/i.test(abs)) {
                     out.push(`${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(abs)}&headers=${encodeURIComponent(JSON.stringify(headers))}`);
-                } else if (/\.ts(\?|$)/i.test(abs)) {
+                } else {
                     segmentUrls.push(abs);
                     out.push(`${baseProxyUrl}/ts-proxy?url=${encodeURIComponent(abs)}&headers=${encodeURIComponent(JSON.stringify(headers))}`);
-                } else out.push(line);
+                }
             } catch { out.push(line); }
         } else out.push(line);
     }
@@ -456,4 +461,4 @@ function processStreamsForProxy(streams, serverUrl) {
     });
 }
 
-module.exports = { createProxyRoutes, processStreamsForProxy };
+module.exports = { createProxyRoutes, processStreamsForProxy, rewriteM3u8 };
