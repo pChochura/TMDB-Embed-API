@@ -914,9 +914,6 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
               'User-Agent': DEFAULT_UA,
               'Referer': s.url.includes('vidneo.') ? 'https://vidneo.cc/' : s.url
             };
-            if (directUrl.includes('sprintcdn') || directUrl.includes('r66nv9ed.com') || directUrl.includes('byse')) {
-              s.proxy = true;
-            }
           }
         } catch {
           // keep embed fallback

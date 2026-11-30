@@ -114,8 +114,8 @@ test('streams provider results before slow providers, preserving JSON behavior',
   }
 });
 
-test('streams proxy URLs without exposing upstream headers', { timeout: 15000 }, async () => {
-  const { child, base } = await startServer({ proxy: true });
+test('streams direct URLs without proxying', { timeout: 15000 }, async () => {
+  const { child, base } = await startServer({ proxy: false });
   try {
     const response = await fetch(`${base}/api/streams/movie/123?stream=1`);
     const received = [];
@@ -125,9 +125,8 @@ test('streams proxy URLs without exposing upstream headers', { timeout: 15000 },
     }
     const streams = received.filter(event => event.event === 'provider').flatMap(event => event.data.streams);
     assert.equal(streams.length, 2);
-    assert.match(streams.find(s => s.quality === '1080p').url, /\/m3u8-proxy\?/);
-    assert.match(streams.find(s => s.quality === '720p').url, /\/ts-proxy\?/);
-    assert.ok(streams.every(s => !('headers' in s)));
+    assert.match(streams.find(s => s.quality === '1080p').url, /fast\.m3u8/);
+    assert.match(streams.find(s => s.quality === '720p').url, /slow\.mp4/);
   } finally {
     await stopServer(child);
   }

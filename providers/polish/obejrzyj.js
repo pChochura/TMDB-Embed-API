@@ -205,9 +205,6 @@ async function searchObejrzyj(params = {}, options = {}) {
         provider: 'polish',
         headers
       };
-      if (streamUrl.includes('sprintcdn') || streamUrl.includes('r66nv9ed.com') || streamUrl.includes('byse')) {
-        streamObj.proxy = true;
-      }
       streams.push(streamObj);
     }
 

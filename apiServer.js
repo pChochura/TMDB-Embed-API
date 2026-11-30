@@ -6,7 +6,6 @@ const { config, saveConfigPatch, OVERRIDE_PATH } = require('./utils/config');
 const { authenticate, issueSession, requireAuth, getSession, updatePassword, envPasswordConfigured } = require('./utils/auth');
 const path = require('path');
 const { listProviders, getProvider, getCookieStats } = require('./providers/registry');
-const { createProxyRoutes, processStreamsForProxy } = require('./proxy/proxyServer');
 const { resolveImdbId, getDetails } = require('./utils/tmdb');
 const { applyFilters, filterFalsePositives } = require('./utils/streamFilters');
 const { isFfmpegAvailable, streamRemux } = require('./utils/remux');
@@ -18,11 +17,6 @@ const { streamCache } = require('./utils/streamCache');
 
 const app = express();
 app.set('trust proxy', 1);
-
-// Always mount proxy routes so that whenever enableProxy is turned on (via config or admin panel),
-// the /m3u8-proxy, /ts-proxy, and /sub-proxy endpoints are immediately functional without requiring a restart.
-createProxyRoutes(app);
-console.log('[startup] proxy routes mounted (/m3u8-proxy, /ts-proxy, /sub-proxy)');
 
 // --- Simple In-Memory Rate Limiting for /auth/login ---
 const loginAttempts = new Map(); // key: ip, value: { count, first, last, lockedUntil }
@@ -402,49 +396,6 @@ app.get('/api/providers/:name', (req,res) => {
   res.json({ success:true, provider:{ name: p.name, enabled: p.enabled } });
 });
 
-function isIpLockedStream(url) {
-  if (!url || typeof url !== 'string') return false;
-  const lower = url.toLowerCase();
-  return lower.includes('sprintcdn') ||
-    lower.includes('r66nv9ed.com') ||
-    lower.includes('bysekoze.com') ||
-    lower.includes('/hls2/') ||
-    lower.includes('shegu.net') ||
-    lower.includes('cj5b.com') ||
-    lower.includes('hscow.com') ||
-    lower.includes('hakunaymatata.com') ||
-    lower.includes('googleusercontent.com') ||
-    lower.includes('pixeldrain.dev');
-}
-
-function applyStreamProxy(streams, req) {
-  if (!Array.isArray(streams) || streams.length === 0) return streams;
-  const serverUrl = process.env.PUBLIC_URL || process.env.SERVER_URL || `${req.protocol}://${req.get('host')}`;
-  if (config.enableProxy) {
-    const proxied = processStreamsForProxy(streams, serverUrl);
-    return proxied.map(s => {
-      if (s && typeof s === 'object') {
-        const { headers, ...rest } = s;
-        return rest;
-      }
-      return s;
-    });
-  }
-
-  // Auto-proxy streams from hosts known to be IP-locked to the resolver server
-  // or streams requiring custom headers (e.g. User-Agent/Referer) for external clients like Android TV
-  return streams.map(s => {
-    if (!s || !s.url) return s;
-    const hasCustomHeaders = s.headers && typeof s.headers === 'object' && Object.keys(s.headers).length > 0;
-    if (s.proxy || hasCustomHeaders || isIpLockedStream(s.url)) {
-      const proxied = processStreamsForProxy([s], serverUrl)[0];
-      const { headers, ...rest } = proxied;
-      return rest;
-    }
-    return s;
-  });
-}
-
 // Aggregate streams across all enabled providers
 app.get('/api/streams/:type/:tmdbId', async (req,res) => {
   const { type, tmdbId } = req.params;
@@ -496,7 +447,6 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       runtime: meta.runtime || null,
       allowEmbeds: req.query.allowEmbeds === '1' || req.query.embeds === '1'
     });
-    filtered = applyStreamProxy(filtered, req);
     return filtered;
   };
 
@@ -744,7 +694,6 @@ app.get('/api/streams/:provider/:type/:tmdbId', async (req,res) => {
       streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: expectedRuntime });
     }
     metrics.streamsReturned += streams.length;
-    streams = applyStreamProxy(streams, req);
     res.json({ success:true, provider: prov.name, tmdbId, imdbId, count: streams.length, providerTimings, streams });
   } catch (e) {
     metrics.lastError = e.message;
