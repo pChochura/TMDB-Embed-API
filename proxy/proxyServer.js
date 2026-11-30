@@ -81,12 +81,16 @@ function inferContentType(upstreamCT, targetUrl) {
         if (/video\/x-matroska/i.test(upstreamCT)) return 'video/x-matroska';
         if (/video\/mp4/i.test(upstreamCT)) return 'video/mp4';
     }
+    if (upstreamCT && /image\//i.test(upstreamCT) && (/\.(jpg|jpeg|png)(\?|$)/i.test(targetUrl) || /hscow\.com/i.test(targetUrl))) {
+        return 'video/mp2t';
+    }
     const bad = !upstreamCT || /application\/octet-stream/i.test(upstreamCT) || /application\/(x-)?zip/i.test(upstreamCT);
     if (!bad) return upstreamCT;
     if (/\.mkv(\?|$)/i.test(targetUrl)) return 'video/x-matroska';
     if (/\.mp4(\?|$)/i.test(targetUrl)) return 'video/mp4';
     if (/\.m3u8(\?|$)/i.test(targetUrl)) return 'application/vnd.apple.mpegurl';
     if (/\.ts(\?|$)/i.test(targetUrl)) return 'video/mp2t';
+    if (/hscow\.com/i.test(targetUrl) && /\.(jpg|jpeg|png)(\?|$)/i.test(targetUrl)) return 'video/mp2t';
     if (/\.vtt(\?|$)/i.test(targetUrl)) return 'text/vtt';
     if (/\.m4s(\?|$)/i.test(targetUrl)) return 'video/iso.segment';
     if (/\.aac(\?|$)/i.test(targetUrl)) return 'audio/aac';
@@ -133,6 +137,15 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
                     const proxyUrl = `${baseProxyUrl}/ts-proxy?url=${encodeURIComponent(keyUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`;
                     out.push(line.replace(keyUrl, proxyUrl));
                     if (!isCacheDisabled()) prefetchSegment(keyUrl, headers);
+                } else out.push(line);
+            } else if (line.startsWith('#EXT-X-MAP:')) {
+                const uriMatch = line.match(/URI="([^"]+)"/);
+                if (uriMatch) {
+                    try {
+                        const mapUrl = new URL(uriMatch[1], targetUrl).href;
+                        const proxyUrl = `${baseProxyUrl}/ts-proxy?url=${encodeURIComponent(mapUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`;
+                        out.push(line.replace(uriMatch[1], proxyUrl));
+                    } catch { out.push(line); }
                 } else out.push(line);
             } else if (line.startsWith('#EXT-X-MEDIA:') || line.startsWith('#EXT-X-I-FRAME-STREAM-INF:')) {
                 const uriMatch = line.match(/URI="([^"]+)"/);

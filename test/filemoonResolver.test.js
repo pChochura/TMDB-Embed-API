@@ -228,9 +228,10 @@ https://edge2-waw-sprintcdn.r66nv9ed.com/hls/video.m3u8`;
     assert.ok(rewritten.includes('http://127.0.0.1:8787/m3u8-proxy?url=https%3A%2F%2Fedge2-waw-sprintcdn.r66nv9ed.com%2Fhls%2Fvideo.m3u8'));
   });
 
-  await t.test('rewrites media chunks (TS and VTT) to ts-proxy', () => {
+  await t.test('rewrites media chunks (TS and VTT) and initialization map to ts-proxy', () => {
     const subM3u8 = `#EXTM3U
 #EXT-X-TARGETDURATION:10
+#EXT-X-MAP:URI="https://usa7-a3-01-1.shegu.net/video/51040/video_1080p_init.mp4?KEY1=test"
 #EXTINF:10.0,
 seg-1.ts
 #EXTINF:10.0,
@@ -238,6 +239,7 @@ https://edge2-waw-sprintcdn.r66nv9ed.com/hls/seg-2.vtt`;
 
     const rewritten = rewriteM3u8(subM3u8, 'https://edge2-waw-sprintcdn.r66nv9ed.com/hls/video.m3u8', 'http://127.0.0.1:8787', {});
 
+    assert.ok(rewritten.includes('URI="http://127.0.0.1:8787/ts-proxy?url=https%3A%2F%2Fusa7-a3-01-1.shegu.net%2Fvideo%2F51040%2Fvideo_1080p_init.mp4%3FKEY1%3Dtest'));
     assert.ok(rewritten.includes('http://127.0.0.1:8787/ts-proxy?url=https%3A%2F%2Fedge2-waw-sprintcdn.r66nv9ed.com%2Fhls%2Fseg-1.ts'));
     assert.ok(rewritten.includes('http://127.0.0.1:8787/ts-proxy?url=https%3A%2F%2Fedge2-waw-sprintcdn.r66nv9ed.com%2Fhls%2Fseg-2.vtt'));
   });

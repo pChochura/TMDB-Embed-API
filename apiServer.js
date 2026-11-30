@@ -408,7 +408,13 @@ function isIpLockedStream(url) {
   return lower.includes('sprintcdn') ||
     lower.includes('r66nv9ed.com') ||
     lower.includes('bysekoze.com') ||
-    lower.includes('/hls2/');
+    lower.includes('/hls2/') ||
+    lower.includes('shegu.net') ||
+    lower.includes('cj5b.com') ||
+    lower.includes('hscow.com') ||
+    lower.includes('hakunaymatata.com') ||
+    lower.includes('googleusercontent.com') ||
+    lower.includes('pixeldrain.dev');
 }
 
 function applyStreamProxy(streams, req) {
@@ -426,9 +432,11 @@ function applyStreamProxy(streams, req) {
   }
 
   // Auto-proxy streams from hosts known to be IP-locked to the resolver server
+  // or streams requiring custom headers (e.g. User-Agent/Referer) for external clients like Android TV
   return streams.map(s => {
     if (!s || !s.url) return s;
-    if (s.proxy || isIpLockedStream(s.url)) {
+    const hasCustomHeaders = s.headers && typeof s.headers === 'object' && Object.keys(s.headers).length > 0;
+    if (s.proxy || hasCustomHeaders || isIpLockedStream(s.url)) {
       const proxied = processStreamsForProxy([s], serverUrl)[0];
       const { headers, ...rest } = proxied;
       return rest;
