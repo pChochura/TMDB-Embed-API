@@ -23,7 +23,7 @@ const {
   mapPremiumsmartVideos,
   searchPremiumsmart
 } = require('../providers/polish/premiumsmart');
-const { getPolishStreams, resolveCdaStreamUrl, resolveVidneoStreamUrl, scrapeCDA, scrapeVider, parseViderSearchResults } = require('../providers/polish');
+const { getPolishStreams, resolveCdaStreamUrl, resolveVidneoStreamUrl, resolveFilemoonStreamUrl, scrapeCDA, scrapeVider, parseViderSearchResults } = require('../providers/polish');
 const { extractVidneo } = require('../utils/resolvers/vidneo');
 
 test('polishMatcher cleanColonTitle, normalizePolish, and matchesQuery operate correctly', () => {
@@ -318,6 +318,84 @@ test('obejrzyj searchObejrzyj resolves Vidneo embed to direct HLS m3u8 stream', 
   assert.equal(streams[0].url, 'https://vidneo.cc/hls/cmwe9k0nc04nrqj0j6a6b90tv/master.m3u8');
   assert.equal(streams[0].quality, '1080p');
   assert.equal(streams[0].headers.Referer, 'https://vidneo.cc/');
+});
+
+test('obejrzyj searchObejrzyj resolves Filemoon embed to direct HLS m3u8 stream', async () => {
+  const mockSearchHtml = `
+    <script>
+      window.bootstrapData = {
+        "loaders": {
+          "searchPage": {
+            "results": [
+              { "id": 99999, "name": "Heads of State", "is_series": false, "tmdb_id": 749170, "year": 2025 }
+            ]
+          }
+        }
+      };
+    </script>
+  `;
+
+  const mockTitleHtml = `
+    <script>
+      window.bootstrapData = {
+        "loaders": {
+          "titlePage": {
+            "title": {
+              "videos": [
+                {
+                  "name": "Filemoon",
+                  "src": "https://streamlyplayero.online/e/18zevmdbrhpy/Heads_of_State_2025_MULT",
+                  "quality": "1080p",
+                  "language_type": "lektor_pl"
+                }
+              ]
+            }
+          }
+        }
+      };
+    </script>
+  `;
+
+  const fixturePayload = {
+    algorithm: 'AES-256-GCM',
+    key_parts: [
+      'AAECAwQFBgcICQoLDA0ODw', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA',
+      'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA',
+      'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'AA', 'EBESExQVFhcYGRobHB0eHw'
+    ],
+    version: '1',
+    iv: 'BwcHBwcHBwcHBwcH',
+    payload: 'dEjVMxp9tJG1vynb-3OB6c1-t1Hgg_VpjYFx1WGmU3ZXKJRQ4i-ZvW-f0omnZfdLiD2La_mDbGLwjb6WFMjm0n-HkUL5pEOiLa9eL4msZrSgFjNQxsIuGoJKAjkdVWups9LywaR69v0AGc3yED947eDDrA'
+  };
+
+  const mockAxios = {
+    get: async (url) => {
+      if (url.includes('/search/')) return { data: mockSearchHtml };
+      if (url.includes('streamlyplayero.online')) {
+        return { data: '<html><body><iframe src="https://bysekoze.com/e/18zevmdbrhpy/Heads_of_State_2025_MULT"></iframe></body></html>' };
+      }
+      if (url.includes('bysekoze.com')) {
+        return { data: '<!doctype html><html><head><title>Byse Frontend</title></head><body><div id="root"></div></body></html>' };
+      }
+      return { data: mockTitleHtml };
+    },
+    post: async (url) => {
+      if (url.includes('/captcha/verify')) return { data: { status: 'ok', token: 'tok123' } };
+      if (url.includes('/captcha')) return { data: { pow_nonce: 'validation-fixture', pow_difficulty: 8, pow_token: 'tok' } };
+      if (url.includes('/playback')) return { data: { playback: fixturePayload } };
+      throw new Error('Not found');
+    }
+  };
+
+  const streams = await searchObejrzyj(
+    { title: 'Heads of State', polishTitle: 'Heads of State', type: 'movie', tmdbId: 749170 },
+    { axiosInstance: mockAxios }
+  );
+
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].name, 'Polish [Filemoon]');
+  assert.equal(streams[0].url, 'https://example.com/master.m3u8');
+  assert.equal(streams[0].quality, '1080p');
 });
 
 test('premiumsmart maps videos and searchPremiumsmart queries API with mock axiosInstance', async () => {

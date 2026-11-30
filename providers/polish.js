@@ -9,6 +9,7 @@ const { searchObejrzyj } = require('./polish/obejrzyj');
 const { searchPremiumsmart } = require('./polish/premiumsmart');
 const { deburrPolish, cleanColonTitle, matchesQuery, pickMatches } = require('../utils/polishMatcher');
 const { resolveVidneoStreamUrl } = require('../utils/resolvers/vidneo');
+const { resolveFilemoonStreamUrl } = require('../utils/resolvers/filemoon');
 
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -919,6 +920,25 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
       })
     );
 
+    // Resolve direct HLS manifest URLs for top Filemoon / Byse streams
+    const filemoonCandidates = topStreams.filter(s => s.url && (s.url.includes('filemoon.') || s.url.includes('byse') || s.url.includes('streamly') || s.name?.toLowerCase().includes('filemoon')) && !s.url.includes('.m3u8')).slice(0, 8);
+    await Promise.all(
+      filemoonCandidates.map(async (s) => {
+        try {
+          const directUrl = await resolveFilemoonStreamUrl(s.url, { timeout: 6000, axiosInstance });
+          if (directUrl && directUrl !== s.url) {
+            s.url = directUrl;
+            s.headers = {
+              'User-Agent': DEFAULT_UA,
+              'Referer': s.url
+            };
+          }
+        } catch {
+          // keep embed fallback
+        }
+      })
+    );
+
     console.log(`[Polish] Found ${topStreams.length} stream(s) for ${title || polishTitle}`);
     return topStreams;
   } catch (err) {
@@ -932,6 +952,7 @@ module.exports = {
   getPolishStreams,
   resolveCdaStreamUrl,
   resolveVidneoStreamUrl,
+  resolveFilemoonStreamUrl,
   detectAudioTag,
   detectQuality,
   cleanTitle,
