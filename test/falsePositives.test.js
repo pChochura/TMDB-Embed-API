@@ -79,6 +79,29 @@ test('False positive mitigation: filterFalsePositives', async (t) => {
     assert.equal(filtered.length, 1);
     assert.equal(filtered[0].title, 'Avatar (2009) 1080p');
   });
+
+  await t.test('filters out unresolvable HTML iframe embed URLs unless allowEmbeds is set', () => {
+    const streams = [
+      { title: 'Polish [Filemoon] - 1080p', url: 'https://streamlyplayero.online/e/18zevmdbrhpy/Heads_of_State' },
+      { title: 'Polish [Vidneo] - 1080p', url: 'https://vidneo.cc/hls/abc1234/master.m3u8' },
+      { title: 'Vidlink - 1080p', url: 'https://bcdn.hakunaymatata.com/resource/test.mp4' },
+      { title: 'VidZee - 720p', url: 'https://cdn.ngcloud.app/movie/wcJ00n6/bigtits.m3u8' },
+    ];
+    const filtered = filterFalsePositives(streams, {
+      type: 'movie',
+      title: 'Heads of State',
+    });
+    assert.equal(filtered.length, 2);
+    assert.equal(filtered[0].title, 'Polish [Vidneo] - 1080p');
+    assert.equal(filtered[1].title, 'Vidlink - 1080p');
+
+    const withEmbeds = filterFalsePositives(streams, {
+      type: 'movie',
+      title: 'Heads of State',
+      allowEmbeds: true
+    });
+    assert.equal(withEmbeds.length, 3);
+  });
 });
 
 test('False positive mitigation: title match & sequel detection', async (t) => {

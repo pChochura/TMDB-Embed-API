@@ -377,6 +377,15 @@ function filterFalsePositives(streams, meta = {}) {
       return false;
     }
 
+    // 7. Unresolved HTML embed page check (e.g. Filemoon / Streamly / Vidneo iframe embeds unplayable by media players)
+    if (!meta.allowEmbeds) {
+      if (/\/(?:e|embed)\/[^?#]+|\bstreamlyplayero\.online\b|\bbysekoze\.com\b|\bfilemoon\.[a-z]+\/e\//i.test(s.url)) {
+        if (!/\.(?:m3u8|mp4|mkv|webm|ts)(?:\?.*)?$/i.test(s.url)) {
+          return false;
+        }
+      }
+    }
+
     return true;
   });
 }

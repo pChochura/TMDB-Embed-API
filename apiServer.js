@@ -450,7 +450,8 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       title: meta.title || null,
       originalTitle: meta.originalTitle || null,
       year: meta.year || null,
-      runtime: meta.runtime || null
+      runtime: meta.runtime || null,
+      allowEmbeds: req.query.allowEmbeds === '1' || req.query.embeds === '1'
     });
     if (config.enableProxy) {
       const serverUrl = `${req.protocol}://${req.get('host')}`;
