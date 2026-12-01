@@ -301,36 +301,42 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
             }
         }
         const title = ctx?.title || (details && (details.title || details.name)) || '';
+        const originalTitle = ctx?.originalTitle || (details && (details.original_title || details.original_name)) || '';
         const year = ctx?.year || (details && (details.release_date || details.first_air_date || '').slice(0, 4)) || null;
-        if (!title) {
+        if (!title && !originalTitle) {
             console.log(`[CastleTV] No TMDB title resolved for ${tmdbId}`);
             return [];
         }
 
+        const displayTitle = originalTitle || title;
         const season = seasonNum || 1;
         const episode = episodeNum || 1;
         const titleLine = type === 'series'
-            ? `${title} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}${year ? ` (${year})` : ''}`
-            : `${title}${year ? ` (${year})` : ''}`;
+            ? `${displayTitle} S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}${year ? ` (${year})` : ''}`
+            : `${displayTitle}${year ? ` (${year})` : ''}`;
 
         const secKey = await getSecurityKey();
 
-        const keyword = year ? `${title} ${year}` : title;
-        const searchResult = await searchCastle(secKey, keyword);
-        const rows = (unwrap(searchResult).rows || []);
+        const searchTitles = [...new Set([originalTitle, title].filter(Boolean))];
+        let match = null;
+        for (const candidate of searchTitles) {
+            const keyword = year ? `${candidate} ${year}` : candidate;
+            const searchResult = await searchCastle(secKey, keyword);
+            const rows = (unwrap(searchResult).rows || []);
+            if (rows.length === 0) continue;
 
-        if (rows.length === 0) {
-            console.log(`[CastleTV] No search results for "${keyword}"`);
-            return [];
+            const candLc = candidate.toLowerCase();
+            match = rows.find((r) => {
+                const name = (r.title || r.name || '').toLowerCase();
+                return name.includes(candLc) || candLc.includes(name);
+            }) || null;
+            if (match) break;
         }
 
-        const titleLc = title.toLowerCase();
-        const match = rows.find((r) => {
-            const name = (r.title || r.name || '').toLowerCase();
-            return name.includes(titleLc) || titleLc.includes(name);
-        }) || rows[0];
-
-        if (!match) return [];
+        if (!match) {
+            console.log(`[CastleTV] No matching search results for "${searchTitles.join('" / "')}"`);
+            return [];
+        }
         const castleId = (match.id || match.redirectId || match.redirectIdStr || '').toString();
         if (!castleId) return [];
 

@@ -1685,7 +1685,9 @@ async function get4KHDHubStreams(tmdbId, type, season = null, episode = null, ct
             const tmdbType = type === 'series' ? 'tv' : type;
 
             // Get TMDB details to get the actual title
-            const tmdbDetails = (ctx && ctx.title) ? { title: ctx.title, year: ctx.year } : await getTMDBDetails(tmdbId, tmdbType);
+            const tmdbDetails = (ctx && ctx.title)
+                ? { title: ctx.title, original_title: ctx.originalTitle || null, year: ctx.year }
+                : await getTMDBDetails(tmdbId, tmdbType);
             if (!tmdbDetails || !tmdbDetails.title) {
                 console.log(`[4KHDHub] Could not fetch TMDB details for ID: ${tmdbId}`);
                 return [];
@@ -1707,7 +1709,7 @@ async function get4KHDHubStreams(tmdbId, type, season = null, episode = null, ct
             }
 
             // Fallback search strategies if no good match found
-            if (!bestMatch && searchResults.length > 0) {
+            if (!bestMatch) {
                 console.log(`[4KHDHub] No good match from primary search, trying fallback strategies...`);
 
                 // Try search without year
@@ -1716,7 +1718,7 @@ async function get4KHDHubStreams(tmdbId, type, season = null, episode = null, ct
                     console.log(`[4KHDHub] Trying search without year: "${titleWithoutYear}"`);
                     const fallbackResults = await searchContent(titleWithoutYear);
                     if (fallbackResults.length > 0) {
-                        const fallbackMatch = findBestMatch(fallbackResults, tmdbDetails.title, tmdbDetails.year);
+                        const fallbackMatch = findBestMatch(fallbackResults, titleWithoutYear, tmdbDetails.year);
                         if (fallbackMatch && (!bestMatch || fallbackMatch.score > bestMatch.score)) {
                             bestMatch = fallbackMatch;
                             searchResults = fallbackResults;
@@ -1729,13 +1731,13 @@ async function get4KHDHubStreams(tmdbId, type, season = null, episode = null, ct
                     const alternativeQueries = generateAlternativeQueries(
                         tmdbDetails.title,
                         tmdbDetails.original_title
-                    ).filter(query => query !== tmdbDetails.title); // Exclude the original title we already tried
+                    ).filter(query => query !== tmdbDetails.title); // Exclude the primary title we already tried
 
                     for (const altQuery of alternativeQueries) {
                         console.log(`[4KHDHub] Trying alternative search: "${altQuery}"`);
                         const altResults = await searchContent(altQuery);
                         if (altResults.length > 0) {
-                            const altMatch = findBestMatch(altResults, tmdbDetails.title, tmdbDetails.year);
+                            const altMatch = findBestMatch(altResults, altQuery, tmdbDetails.year);
                             if (altMatch && (!bestMatch || altMatch.score > bestMatch.score)) {
                                 bestMatch = altMatch;
                                 searchResults = altResults;
