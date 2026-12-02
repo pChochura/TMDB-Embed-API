@@ -14,6 +14,7 @@ const syncRouter = require('./routes/sync');
 const { router: devicesRouter } = require('./routes/devices');
 const { initDb } = require('./db');
 const { streamCache } = require('./utils/streamCache');
+const { fetchLatestAppVersion } = require('./utils/appVersion');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -310,6 +311,15 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'tmdb-embed-api', time: new Date().toISOString() });
 });
 
+app.get('/api/app-version', async (req, res) => {
+  try {
+    const version = await fetchLatestAppVersion();
+    res.json({ ok: true, ...version });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err?.message || 'Failed to fetch app version' });
+  }
+});
+
 // Metrics endpoint
 app.get('/api/metrics', (req,res) => {
   res.json({
@@ -338,6 +348,7 @@ app.get('/api/metrics', (req,res) => {
 app.get('/api/status', (req,res) => {
   const endpoints = [
     'GET /api/health',
+    'GET /api/app-version',
     'GET /api/metrics',
     'GET /api/status',
     'GET /api/providers',
