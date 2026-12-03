@@ -10,7 +10,7 @@ const { searchPremiumsmart } = require('./polish/premiumsmart');
 const { deburrPolish, cleanColonTitle, matchesQuery, pickMatches } = require('../utils/polishMatcher');
 const { resolveVidneoStreamUrl } = require('../utils/resolvers/vidneo');
 const { resolveFilemoonStreamUrl } = require('../utils/resolvers/filemoon');
-const { resolveHosterStreamUrl } = require('../utils/resolvers');
+const { resolveHosterStreamUrl, playbackHeadersForEmbed } = require('../utils/resolvers');
 
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -922,13 +922,11 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
     await Promise.all(
       hosterCandidates.map(async (s) => {
         try {
-          const directUrl = await resolveHosterStreamUrl(s.url, { timeout: 6000, axiosInstance });
-          if (directUrl && directUrl !== s.url) {
+          const embedUrl = s.url;
+          const directUrl = await resolveHosterStreamUrl(embedUrl, { timeout: 6000, axiosInstance });
+          if (directUrl && directUrl !== embedUrl) {
             s.url = directUrl;
-            s.headers = {
-              'User-Agent': DEFAULT_UA,
-              'Referer': s.url.includes('vidneo.') ? 'https://vidneo.cc/' : s.url
-            };
+            s.headers = playbackHeadersForEmbed(embedUrl);
           }
         } catch {
           // keep embed fallback

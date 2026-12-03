@@ -140,7 +140,8 @@ test('resolveFilemoonStreamUrl end-to-end resolution', async (t) => {
       timeout: 2000
     });
     assert.ok(extracted && extracted.m3u8 === 'https://example.com/master.m3u8');
-    assert.strictEqual(extracted.headers.Referer, 'https://bysekoze.com/e/mockvid123');
+    assert.strictEqual(extracted.headers.Referer, 'https://bysekoze.com/');
+    assert.strictEqual(extracted.headers.Origin, 'https://bysekoze.com');
   });
 
   await t.test('resolves wrapper iframe to Byse embed', async () => {

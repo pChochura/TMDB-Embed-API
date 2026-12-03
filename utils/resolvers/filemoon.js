@@ -363,11 +363,18 @@ async function extractFilemoon(embedUrl, options = {}) {
   const directUrl = await resolveFilemoonStreamUrl(embedUrl, options);
   if (!directUrl || directUrl === embedUrl) return null;
 
+  let origin;
+  try {
+    origin = new URL(embedUrl).origin;
+  } catch {
+    origin = undefined;
+  }
   return {
     m3u8: directUrl,
     headers: {
       'User-Agent': DEFAULT_UA,
-      'Referer': embedUrl
+      'Referer': origin ? `${origin}/` : embedUrl,
+      ...(origin ? { Origin: origin } : {})
     }
   };
 }

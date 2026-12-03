@@ -2,7 +2,7 @@ const axios = require('axios');
 const { pickMatches, cleanColonTitle } = require('../../utils/polishMatcher');
 const { resolveVidneoStreamUrl } = require('../../utils/resolvers/vidneo');
 const { resolveFilemoonStreamUrl } = require('../../utils/resolvers/filemoon');
-const { resolveHosterStreamUrl } = require('../../utils/resolvers');
+const { resolveHosterStreamUrl, playbackHeadersForEmbed } = require('../../utils/resolvers');
 
 const BASE_URL = 'https://obejrzyj.to';
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -188,10 +188,7 @@ async function searchObejrzyj(params = {}, options = {}) {
         const directUrl = await resolveHosterStreamUrl(src, { timeout, axiosInstance });
         if (directUrl && directUrl !== src) {
           streamUrl = directUrl;
-          headers = {
-            'User-Agent': DEFAULT_UA,
-            'Referer': src.includes('vidneo.') ? 'https://vidneo.cc/' : src
-          };
+          headers = playbackHeadersForEmbed(src);
         }
       } catch {
         // keep embed fallback

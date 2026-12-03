@@ -7,6 +7,33 @@ const doodstream = require('./doodstream');
 const mixdrop = require('./mixdrop');
 const streamtape = require('./streamtape');
 
+const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+/**
+ * Headers the client player must send when requesting a resolved hoster URL.
+ * Referer/Origin must stay on the embed host, not the CDN playlist.
+ */
+function playbackHeadersForEmbed(embedUrl) {
+  const headers = { 'User-Agent': DEFAULT_UA };
+  if (!embedUrl || typeof embedUrl !== 'string') return headers;
+
+  const lower = embedUrl.toLowerCase();
+  if (lower.includes('vidneo.')) {
+    headers.Referer = 'https://vidneo.cc/';
+    headers.Origin = 'https://vidneo.cc';
+    return headers;
+  }
+
+  try {
+    const origin = new URL(embedUrl).origin;
+    headers.Referer = `${origin}/`;
+    headers.Origin = origin;
+  } catch {
+    headers.Referer = embedUrl;
+  }
+  return headers;
+}
+
 /**
  * Automatically detects and resolves an embed URL across all supported hosters
  * @param {string} embedUrl
@@ -53,6 +80,7 @@ module.exports = {
   ...doodstream,
   ...mixdrop,
   ...streamtape,
+  playbackHeadersForEmbed,
   resolveHosterStreamUrl,
   kwik,
   vidneo,

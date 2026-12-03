@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  playbackHeadersForEmbed,
   resolveHosterStreamUrl,
   voe,
   streamwish,
@@ -193,4 +194,14 @@ test('Unified resolveHosterStreamUrl routing', async (t) => {
     assert.strictEqual(await resolveHosterStreamUrl('https://example.com/video.m3u8'), 'https://example.com/video.m3u8');
     assert.strictEqual(await resolveHosterStreamUrl('https://unknown-hoster.com/embed/123'), 'https://unknown-hoster.com/embed/123');
   });
+});
+
+test('playbackHeadersForEmbed keeps Referer on the embed host', () => {
+  const byse = playbackHeadersForEmbed('https://bysesukior.com/e/abc123');
+  assert.equal(byse.Referer, 'https://bysesukior.com/');
+  assert.equal(byse.Origin, 'https://bysesukior.com');
+
+  const vidneo = playbackHeadersForEmbed('https://vidneo.cc/e/xyz');
+  assert.equal(vidneo.Referer, 'https://vidneo.cc/');
+  assert.equal(vidneo.Origin, 'https://vidneo.cc');
 });

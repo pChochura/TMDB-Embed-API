@@ -204,6 +204,27 @@ test('polish provider honors the Bajeczki24 configuration and context override',
   }
 });
 
+test('polish resolved Bajeczki24 hoster streams keep embed Referer and Origin', async () => {
+  const packedHtml = `<html><head><script type='text/javascript'>eval(function(p,a,c,k,e,d){while(c--)if(k[c])p=p.replace(new RegExp('\\\\b'+c+'\\\\b','g'),k[c]);return p}('var sources=[{file:"https://edge.legacy.com/hls/master.m3u8"}];',10,2,'sources|file'.split('|')))</script></head><body></body></html>`;
+  const streams = await getPolishStreams(null, 'movie', null, null, {
+    title: 'Shrek',
+    year: 2001,
+    polishBridgeUrls: [],
+    axiosInstance: { get: async () => ({ data: packedHtml }) },
+    scrapers: [async () => [{
+      name: 'Polish [Bajeczki24]',
+      title: '[PL Dubbing] Shrek - 1080p',
+      url: 'https://bysesukior.com/e/shrek123',
+      quality: '1080p'
+    }]]
+  });
+
+  assert.equal(streams.length, 1);
+  assert.equal(streams[0].url, 'https://edge.legacy.com/hls/master.m3u8');
+  assert.equal(streams[0].headers.Referer, 'https://bysesukior.com/');
+  assert.equal(streams[0].headers.Origin, 'https://bysesukior.com');
+});
+
 test('obejrzyj extracts bootstrapData, matches by TMDB/IMDb, and detects audio tags', () => {
   const html = `
     <script>
@@ -436,6 +457,8 @@ test('obejrzyj searchObejrzyj resolves Filemoon embed to direct HLS m3u8 stream'
   assert.equal(streams[0].name, 'Polish [Filemoon]');
   assert.equal(streams[0].url, 'https://example.com/master.m3u8');
   assert.equal(streams[0].quality, '1080p');
+  assert.equal(streams[0].headers.Referer, 'https://streamlyplayero.online/');
+  assert.equal(streams[0].headers.Origin, 'https://streamlyplayero.online');
 });
 
 test('premiumsmart maps videos and searchPremiumsmart queries API with mock axiosInstance', async () => {
