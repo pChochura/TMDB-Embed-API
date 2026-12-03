@@ -74,7 +74,15 @@ test('public deployment protects config and supports persistent environment cred
     const cookie = response.headers.get('set-cookie').split(';')[0];
     const config = await request('/api/config', { headers: { Cookie: cookie } });
     assert.equal(config.status, 200);
-    assert.deepEqual((await config.json()).merged.tmdbApiKeys, ['test-only-key']);
+    const merged = (await config.json()).merged;
+    assert.deepEqual(merged.tmdbApiKeys, ['test-only-key']);
+    assert.equal(merged.enableBajeczki24, true);
+    const disableSource = await request('/api/config', {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enableBajeczki24: false })
+    });
+    assert.equal((await disableSource.json()).merged.enableBajeczki24, false);
     const change = await request('/auth/change-password', {
       method: 'POST',
       headers: { Cookie: cookie, 'Content-Type': 'application/json' },
@@ -84,7 +92,17 @@ test('public deployment protects config and supports persistent environment cred
     assert.equal((await change.json()).error, 'PASSWORD_MANAGED_BY_ENVIRONMENT');
     await stopServer(running.child);
     running = await startServer(directory, adminPassword);
-    assert.equal((await login(adminPassword)).status, 200);
+    const loginAfterRestart = await login(adminPassword);
+    assert.equal(loginAfterRestart.status, 200);
+    const newCookie = loginAfterRestart.headers.get('set-cookie').split(';')[0];
+    const persistedConfig = await request('/api/config', { headers: { Cookie: newCookie } });
+    assert.equal((await persistedConfig.json()).merged.enableBajeczki24, false);
+    const resetSource = await request('/api/config', {
+      method: 'POST',
+      headers: { Cookie: newCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enableBajeczki24: null })
+    });
+    assert.equal((await resetSource.json()).merged.enableBajeczki24, true);
     await stopServer(running.child);
     running = null;
 

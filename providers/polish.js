@@ -761,8 +761,8 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
         imdbId: effectiveCtx.imdbId || (details && details.imdb_id)
       };
 
-      // Bajeczki24 is disabled because direct stream URLs cannot be scraped from its embedded player (bysesukior is gated by anti-bot Proof-of-Work)
-      if (effectiveCtx.enableBajeczki24 === true) {
+      // Player extraction may fail on anti-bot challenges.
+      if ((effectiveCtx.enableBajeczki24 ?? config.enableBajeczki24) === true) {
         scrapeTasks.push(
           searchBajeczki24(searchParams, { timeout, axiosInstance, isKidsOrAnimation })
             .catch(() => [])

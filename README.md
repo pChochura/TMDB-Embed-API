@@ -306,7 +306,7 @@ The `polish` provider automatically adapts its scraper queries and audio ranking
 * **Kids & Animation Detection**: Detects TMDB genres (Animation `16`, Family `10751`, Kids `10762`) or context flags.
 * **Dubbing Priority**: Automatically searches for `[PL Dubbing]` / `Dubbing PL` first for children's movies and cartoons (e.g. Disney, Pixar, *Psi Patrol*), ranking `[PL Dubbing]` ahead of `[PL Lektor]`. For standard live-action titles, `[PL Lektor]` remains top priority.
 * **Multi-Scraper Pipeline**: Integrates high-value, clean-API Polish sources inspired by open-source scrapers:
-  * **Bajeczki24.pl**: Dedicated Polish children's animations and cartoons via direct Meilisearch API with Byse player embeds.
+  * **Bajeczki24.pl**: Search via Meilisearch with Byse player embeds. Set `enableBajeczki24` to `false` in the override file or through `POST /api/config` to disable it. Player extraction may fail due to anti-bot challenges.
   * **Obejrzyj.to**: High-precision IMDb ID/TMDB ID and title matching from bootstrap metadata, resolving multi-hoster embeds (Filemoon, vShare, Streamtape).
   * **Premiumsmart.eu**: JSON REST API for movies and series with full video stream extraction.
   * **CDA.pl & Vider.info**: Query-based community video search with premium and pagination filtering.
@@ -485,6 +485,7 @@ Filtering passes through `applyFilters` to enforce min quality + codec exclusion
 | Flag | Default | Purpose |
 |------|---------|---------|
 | `enable<Name>Provider` | true | Enable/disable a provider (e.g. `enableCastletvProvider`) |
+| `enableBajeczki24` | true | Enable the Bajeczki24 source within the Polish provider |
 | `disableCache` | false | Disables internal caches |
 | `enablePStreamApi` | true | PStream API flag |
 | `disableUrlValidation` | false | Skip general URL pattern validation checks |

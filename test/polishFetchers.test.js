@@ -25,6 +25,7 @@ const {
 } = require('../providers/polish/premiumsmart');
 const { getPolishStreams, resolveCdaStreamUrl, resolveVidneoStreamUrl, resolveFilemoonStreamUrl, scrapeCDA, scrapeVider, parseViderSearchResults } = require('../providers/polish');
 const { extractVidneo } = require('../utils/resolvers/vidneo');
+const { config } = require('../utils/config');
 
 test('polishMatcher cleanColonTitle, normalizePolish, and matchesQuery operate correctly', () => {
   // 1. cleanColonTitle
@@ -162,6 +163,45 @@ test('bajeczki24 searches non-kids content and detects [PL Lektor] audio tag', a
   assert.equal(streams[0].name, 'Polish [Bajeczki24]');
   assert.ok(streams[0].title.includes('[PL Lektor]'));
   assert.equal(streams[0].url, 'https://bysesukior.com/e/gladiator123');
+});
+
+test('polish provider honors the Bajeczki24 configuration and context override', async () => {
+  const previous = config.enableBajeczki24;
+  let searches = 0;
+  const axiosInstance = {
+    post: async url => {
+      if (url === 'https://api.bajeczki24.pl/radar/v1/multi-search') {
+        searches++;
+        return { data: { hits: [{ title: 'Shrek', releaseYear: 2001, path: '/filmy/animowane/shrek/' }] } };
+      }
+      return { data: {} };
+    },
+    get: async url => ({
+      data: url.startsWith('https://bajeczki24.pl/')
+        ? '<iframe src="https://example.com/shrek.m3u8"></iframe>'
+        : ''
+    })
+  };
+  const ctx = { title: 'Shrek', year: 2001, axiosInstance, polishBridgeUrls: [] };
+  try {
+    config.enableBajeczki24 = false;
+    await getPolishStreams(null, 'movie', null, null, ctx);
+    assert.equal(searches, 0);
+
+    config.enableBajeczki24 = true;
+    const streams = await getPolishStreams(null, 'movie', null, null, ctx);
+    assert.equal(searches, 1);
+    assert.ok(streams.some(stream => stream.name === 'Polish [Bajeczki24]' && stream.url === 'https://example.com/shrek.m3u8'));
+
+    await getPolishStreams(null, 'movie', null, null, { ...ctx, enableBajeczki24: false });
+    assert.equal(searches, 1);
+
+    config.enableBajeczki24 = false;
+    await getPolishStreams(null, 'movie', null, null, { ...ctx, enableBajeczki24: true });
+    assert.equal(searches, 2);
+  } finally {
+    config.enableBajeczki24 = previous;
+  }
 });
 
 test('obejrzyj extracts bootstrapData, matches by TMDB/IMDb, and detects audio tags', () => {
