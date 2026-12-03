@@ -39,6 +39,18 @@ function normalizeStripQuality(s) {
 
 function extractSequelNumber(title) {
   if (!title || typeof title !== 'string') return null;
+  const whole = extractSequelNumberFromText(title);
+  if (whole !== null) return whole;
+  // "Ice Age 2: The Meltdown" — the sequel number ends the first segment, not the whole title
+  const segments = title.split(/\s*[:–—|]\s*|\s+-\s+/);
+  if (segments.length > 1) {
+    const first = extractSequelNumberFromText(segments[0]);
+    if (first !== null && /\d$/.test(segments[0].trim())) return first;
+  }
+  return null;
+}
+
+function extractSequelNumberFromText(title) {
   const stripped = normalizeStripQuality(title)
     .replace(/\b(19\d\d|20\d\d)\b/g, ' ')
     .replace(/\s+/g, ' ')

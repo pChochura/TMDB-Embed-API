@@ -111,6 +111,8 @@ test('False positive mitigation: title match & sequel detection', async (t) => {
     assert.equal(extractSequelNumber('Halloween II'), 2);
     assert.equal(extractSequelNumber('Saw IV'), 4);
     assert.equal(extractSequelNumber('Dune: Part Two'), 2);
+    assert.equal(extractSequelNumber('Ice Age 2: The Meltdown'), 2);
+    assert.equal(extractSequelNumber('Ice Age: Collision Course'), null);
   });
 
   await t.test('scoreCandidate disqualifies sequels for non-sequel queries', () => {
