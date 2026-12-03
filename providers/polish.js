@@ -714,6 +714,21 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
       isAnimationOrKids: isKidsOrAnimation
     });
 
+    const originalTitle = effectiveCtx.originalTitle || (details && (details.original_title || details.original_name)) || null;
+    // Uploads on CDA are often titled with the original (e.g. English) name
+    const originalQueries = originalTitle && originalTitle !== (polishTitle || title) && originalTitle !== title
+      ? buildSearchQueries({
+        title: originalTitle,
+        polishTitle: originalTitle,
+        year,
+        isTv,
+        season: effectiveSeason != null ? parseInt(effectiveSeason, 10) : null,
+        episode: effectiveEpisode != null ? parseInt(effectiveEpisode, 10) : null,
+        isAnimationOrKids: isKidsOrAnimation
+      }).slice(0, 2)
+      : [];
+    const queriesToRun = [...new Set([...searchQueries.slice(0, 3), ...originalQueries])];
+
     console.log(`[Polish] Searching streams (animation/kids: ${isKidsOrAnimation}) with queries: ${searchQueries.slice(0, 3).join(', ')}`);
 
     const hasCustomScrapers = Array.isArray(effectiveCtx.scrapers);
@@ -723,7 +738,7 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
 
     const scrapeTasks = [];
     // Check top 3 search queries
-    for (const query of searchQueries.slice(0, 3)) {
+    for (const query of queriesToRun) {
       for (const scraper of scrapers) {
         scrapeTasks.push(
           scraper(query, { timeout, axiosInstance, isKidsOrAnimation })
