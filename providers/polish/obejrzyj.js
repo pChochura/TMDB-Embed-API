@@ -179,16 +179,20 @@ async function searchObejrzyj(params = {}, options = {}) {
       const hosterName = v.name || 'Obejrzyj';
 
       let streamUrl = src;
+      let byseEmbedUrl;
+      let byseIsHls;
       let headers = {
         'User-Agent': DEFAULT_UA,
         'Referer': BASE_URL
       };
 
       try {
-        const directUrl = await resolveHosterStreamUrl(src, { timeout, axiosInstance });
+        const directUrl = await resolveHosterStreamUrl(src, {
+          timeout, axiosInstance, onByseResolved: (url, isHls) => { byseEmbedUrl = url; byseIsHls = isHls; }
+        });
         if (directUrl && directUrl !== src) {
           streamUrl = directUrl;
-          headers = playbackHeadersForEmbed(src);
+          headers = playbackHeadersForEmbed(byseEmbedUrl || src);
         }
       } catch {
         // keep embed fallback
@@ -200,7 +204,8 @@ async function searchObejrzyj(params = {}, options = {}) {
         url: streamUrl,
         quality: quality,
         provider: 'polish',
-        headers
+        headers,
+        ...(byseEmbedUrl ? { byseEmbedUrl, byseIsHls } : {})
       };
       streams.push(streamObj);
     }

@@ -280,10 +280,10 @@ async function extractByseStream(targetUrl, axiosInstance, timeout) {
 
   // Prefer HLS .m3u8, otherwise first valid source
   const hlsSource = sources.find(s => s.url && (s.url.includes('.m3u8') || (s.mime_type && s.mime_type.includes('mpegurl'))));
-  if (hlsSource?.url) return hlsSource.url;
+  if (hlsSource?.url) return { url: hlsSource.url, isHls: true };
 
   const validSource = sources.find(s => s.url && typeof s.url === 'string');
-  return validSource?.url || null;
+  return validSource ? { url: validSource.url, isHls: false } : null;
 }
 
 /**
@@ -297,9 +297,9 @@ async function resolveFilemoonStreamUrl(embedUrl, options = {}) {
   if (!embedUrl || typeof embedUrl !== 'string') return embedUrl;
   if (embedUrl.includes('.m3u8')) return embedUrl;
 
-  const videoId = extractVideoId(embedUrl) || embedUrl;
-  const cached = filemoonDirectCache.get(videoId);
+  const cached = filemoonDirectCache.get(embedUrl);
   if (cached && (Date.now() - cached.ts < FILEMOON_CACHE_TTL_MS)) {
+    if (cached.byseEmbedUrl) options.onByseResolved?.(cached.byseEmbedUrl, cached.byseIsHls);
     return cached.url;
   }
 
@@ -327,16 +327,17 @@ async function resolveFilemoonStreamUrl(embedUrl, options = {}) {
       // Check for legacy Filemoon / direct HLS unpack
       const directSource = extractSourceFromHtml(html);
       if (directSource) {
-        filemoonDirectCache.set(videoId, { url: directSource, ts: Date.now() });
+        filemoonDirectCache.set(embedUrl, { url: directSource, ts: Date.now() });
         return directSource;
       }
 
       // Check for Byse player frontend
       if (isByseFrontend(html) || currentUrl.includes('byse') || currentUrl.includes('filemoon')) {
-        const streamUrl = await extractByseStream(currentUrl, axiosInstance, timeout);
-        if (streamUrl) {
-          filemoonDirectCache.set(videoId, { url: streamUrl, ts: Date.now() });
-          return streamUrl;
+        const stream = await extractByseStream(currentUrl, axiosInstance, timeout);
+        if (stream) {
+          filemoonDirectCache.set(embedUrl, { url: stream.url, byseEmbedUrl: currentUrl, byseIsHls: stream.isHls, ts: Date.now() });
+          options.onByseResolved?.(currentUrl, stream.isHls);
+          return stream.url;
         }
       }
 

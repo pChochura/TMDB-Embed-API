@@ -457,8 +457,31 @@ test('obejrzyj searchObejrzyj resolves Filemoon embed to direct HLS m3u8 stream'
   assert.equal(streams[0].name, 'Polish [Filemoon]');
   assert.equal(streams[0].url, 'https://example.com/master.m3u8');
   assert.equal(streams[0].quality, '1080p');
-  assert.equal(streams[0].headers.Referer, 'https://streamlyplayero.online/');
-  assert.equal(streams[0].headers.Origin, 'https://streamlyplayero.online');
+  assert.equal(streams[0].headers.Referer, 'https://bysekoze.com/');
+  assert.equal(streams[0].headers.Origin, 'https://bysekoze.com');
+  assert.equal(streams[0].byseEmbedUrl, 'https://bysekoze.com/e/18zevmdbrhpy/Heads_of_State_2025_MULT');
+
+  const combined = await getPolishStreams(null, 'movie', null, null, {
+    title: 'Heads of State',
+    polishBridgeUrls: [],
+    scrapers: [async () => streams]
+  });
+  assert.equal(combined[0].byseEmbedUrl, streams[0].byseEmbedUrl);
+
+  const resolvedByPolish = await getPolishStreams(null, 'movie', null, null, {
+    title: 'Heads of State',
+    polishBridgeUrls: [],
+    axiosInstance: mockAxios,
+    scrapers: [async () => [{
+      name: 'Polish [Bajeczki24]',
+      title: 'Heads of State',
+      quality: '1080p',
+      url: 'https://streamlyplayero.online/e/18zevmdbrhpy/Heads_of_State_2025_MULT'
+    }]]
+  });
+  assert.equal(resolvedByPolish[0].byseEmbedUrl, streams[0].byseEmbedUrl);
+  assert.equal(resolvedByPolish[0].byseIsHls, true);
+  assert.equal(resolvedByPolish[0].headers.Origin, 'https://bysekoze.com');
 });
 
 test('premiumsmart maps videos and searchPremiumsmart queries API with mock axiosInstance', async () => {

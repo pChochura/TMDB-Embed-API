@@ -1,9 +1,52 @@
 // Lightweight proxy/m3u8/segment/subtitle rewriting layer. thanks to https://github.com/cinepro-org/ for the original code.
 // Adapted from external project (user supplied) to fit CommonJS style and existing config system.
-// Provides conditional route registration via enableProxy flag.
+// Playback URLs and rewritten playlist entries use signed proxy routes.
 
 const cors = require('cors');
 const fetch = require('node-fetch');
+const crypto = require('crypto');
+const proxySigningKey = crypto.randomBytes(32);
+
+function proxySignature(path, url, headers) {
+    return crypto.createHmac('sha256', proxySigningKey)
+        .update(JSON.stringify([path, url, headers])).digest('hex');
+}
+
+function signedProxyUrl(base, path, url, headers = {}) {
+    const headerString = JSON.stringify(headers);
+    const params = new URLSearchParams({ url, headers: headerString, signature: proxySignature(path, url, headerString) });
+    return `${base}${path}?${params}`;
+}
+
+function requireSignedProxy(req, res, next) {
+    const { url, headers = '{}', signature } = req.query;
+    if (typeof url !== 'string' || typeof headers !== 'string' || typeof signature !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(signature)) {
+        return res.status(403).json({ error: 'Invalid proxy signature' });
+    }
+    const expected = proxySignature(req.baseUrl, url, headers);
+    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+        return res.status(403).json({ error: 'Invalid proxy signature' });
+    }
+    next();
+}
+
+function processByseStreams(streams, serverUrl) {
+    return streams.map(stream => {
+        if (!stream?.byseEmbedUrl) return stream;
+        const { byseEmbedUrl, byseIsHls, headers, ...rest } = stream;
+        const path = byseIsHls === false || (byseIsHls !== true && /\.(mp4|mkv)(?:[?#]|$)/i.test(stream.url))
+            ? '/ts-proxy' : '/m3u8-proxy';
+        return {
+            ...rest,
+            url: signedProxyUrl(serverUrl, path, stream.url, headers),
+            byseEmbed: {
+                url: byseEmbedUrl,
+                description: 'Original Byse embed for client-side stream extraction.'
+            }
+        };
+    });
+}
 
 const CACHE_MAX_SIZE = 2000;
 const CACHE_EXPIRY_MS = 2 * 60 * 60 * 1000; // 2 hours
@@ -132,18 +175,21 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
     for (const line of lines) {
         if (line.startsWith('#')) {
             if (line.startsWith('#EXT-X-KEY:')) {
-                const regex = /https?:\/\/[^""\s]+/g; const keyUrl = regex.exec(line)?.[0];
-                if (keyUrl) {
-                    const proxyUrl = `${baseProxyUrl}/ts-proxy?url=${encodeURIComponent(keyUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`;
-                    out.push(line.replace(keyUrl, proxyUrl));
-                    if (!isCacheDisabled()) prefetchSegment(keyUrl, headers);
+                const uriMatch = line.match(/URI="([^"]+)"/);
+                if (uriMatch) {
+                    try {
+                        const keyUrl = new URL(uriMatch[1], targetUrl).href;
+                        const proxyUrl = signedProxyUrl(baseProxyUrl, '/ts-proxy', keyUrl, headers);
+                        out.push(line.replace(uriMatch[1], proxyUrl));
+                        if (!isCacheDisabled()) prefetchSegment(keyUrl, headers);
+                    } catch { out.push(line); }
                 } else out.push(line);
             } else if (line.startsWith('#EXT-X-MAP:')) {
                 const uriMatch = line.match(/URI="([^"]+)"/);
                 if (uriMatch) {
                     try {
                         const mapUrl = new URL(uriMatch[1], targetUrl).href;
-                        const proxyUrl = `${baseProxyUrl}/ts-proxy?url=${encodeURIComponent(mapUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`;
+                        const proxyUrl = signedProxyUrl(baseProxyUrl, '/ts-proxy', mapUrl, headers);
                         out.push(line.replace(uriMatch[1], proxyUrl));
                     } catch { out.push(line); }
                 } else out.push(line);
@@ -153,8 +199,8 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
                     try {
                         const mediaUrl = new URL(uriMatch[1], targetUrl).href;
                         const proxyUrl = /\.m3u8(\?|$)/i.test(mediaUrl)
-                            ? `${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(mediaUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`
-                            : `${baseProxyUrl}/ts-proxy?url=${encodeURIComponent(mediaUrl)}&headers=${encodeURIComponent(JSON.stringify(headers))}`;
+                            ? signedProxyUrl(baseProxyUrl, '/m3u8-proxy', mediaUrl, headers)
+                            : signedProxyUrl(baseProxyUrl, '/ts-proxy', mediaUrl, headers);
                         out.push(line.replace(uriMatch[1], proxyUrl));
                     } catch { out.push(line); }
                 } else out.push(line);
@@ -163,10 +209,10 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
             try {
                 const abs = new URL(line.trim(), targetUrl).href;
                 if (/\.m3u8(\?|$)/i.test(abs)) {
-                    out.push(`${baseProxyUrl}/m3u8-proxy?url=${encodeURIComponent(abs)}&headers=${encodeURIComponent(JSON.stringify(headers))}`);
+                    out.push(signedProxyUrl(baseProxyUrl, '/m3u8-proxy', abs, headers));
                 } else {
                     segmentUrls.push(abs);
-                    out.push(`${baseProxyUrl}/ts-proxy?url=${encodeURIComponent(abs)}&headers=${encodeURIComponent(JSON.stringify(headers))}`);
+                    out.push(signedProxyUrl(baseProxyUrl, '/ts-proxy', abs, headers));
                 }
             } catch { out.push(line); }
         } else out.push(line);
@@ -474,4 +520,4 @@ function processStreamsForProxy(streams, serverUrl) {
     });
 }
 
-module.exports = { createProxyRoutes, processStreamsForProxy, rewriteM3u8 };
+module.exports = { createProxyRoutes, processStreamsForProxy, processByseStreams, requireSignedProxy, rewriteM3u8 };

@@ -1,11 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('node:net');
+const http = require('node:http');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 const { once } = require('node:events');
+const { processByseStreams } = require('../proxy/proxyServer');
 
-async function startServer({ proxy = false, empty = false, formatError = false } = {}) {
+async function startServer({ proxy = false, empty = false, formatError = false, byseUrl = '' } = {}) {
   const listener = net.createServer();
   listener.listen(0, '127.0.0.1');
   await once(listener, 'listening');
@@ -13,7 +15,8 @@ async function startServer({ proxy = false, empty = false, formatError = false }
   await new Promise(resolve => listener.close(resolve));
   const child = fork(path.join(__dirname, 'fixtures', 'stream-server.js'), [], {
     env: { ...process.env, API_PORT: String(port), BIND_HOST: '127.0.0.1', TEST_PROXY: String(proxy),
-      TEST_EMPTY: String(empty), TEST_FORMAT_ERROR: String(formatError) },
+      TEST_EMPTY: String(empty), TEST_FORMAT_ERROR: String(formatError), TEST_BYSE_URL: byseUrl,
+      DISABLE_CACHE: 'true' },
     stdio: ['ignore', 'ignore', 'pipe', 'ipc']
   });
   let errors = '';
@@ -130,6 +133,81 @@ test('streams direct URLs without proxying', { timeout: 15000 }, async () => {
   } finally {
     await stopServer(child);
   }
+});
+
+test('returns signed Byse proxy links and client-side embed metadata across response modes', { timeout: 15000 }, async () => {
+  const upstream = http.createServer((req, res) => {
+    assert.equal(req.headers.referer, 'https://example.test/');
+    if (req.url === '/master.m3u8') {
+      res.end('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\nsegment.ts\n');
+    } else {
+      res.end(req.url === '/key' ? 'key-data' : 'segment-data');
+    }
+  });
+
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const upstreamUrl = `http://127.0.0.1:${upstream.address().port}/master.m3u8`;
+  let child;
+  try {
+    const server = await startServer({ byseUrl: upstreamUrl });
+    child = server.child;
+    const { base } = server;
+    const check = stream => {
+      assert.equal(stream.byseEmbed.url, 'https://byse.test/e/video123');
+      assert.match(stream.byseEmbed.description, /client-side/);
+      assert.equal(stream.headers, undefined);
+      assert.equal(stream.byseEmbedUrl, undefined);
+      assert.equal(stream.byseIsHls, undefined);
+      const url = new URL(stream.url);
+      assert.equal(url.pathname, '/m3u8-proxy');
+      assert.equal(url.searchParams.get('url'), upstreamUrl);
+      return url;
+    };
+    const json = await (await fetch(`${base}/api/streams/movie/123`)).json();
+    const proxyUrl = check(json.streams[0]);
+    const playlistResponse = await fetch(proxyUrl);
+    assert.equal(playlistResponse.status, 200);
+    const playlist = await playlistResponse.text();
+    const keyUrl = playlist.match(/URI="([^"]+)"/)[1];
+    const segmentUrl = playlist.split('\n').find(line => line.startsWith('http') && line.includes('/ts-proxy'));
+    assert.equal(await (await fetch(keyUrl)).text(), 'key-data');
+    assert.equal(await (await fetch(segmentUrl)).text(), 'segment-data');
+    const tamperedHeaders = new URL(proxyUrl);
+    tamperedHeaders.searchParams.set('headers', '{}');
+    assert.equal((await fetch(tamperedHeaders)).status, 403);
+    proxyUrl.searchParams.set('url', 'http://127.0.0.1/other');
+    assert.equal((await fetch(proxyUrl)).status, 403);
+    assert.equal((await fetch(`${base}/m3u8-proxy?url=${encodeURIComponent(upstreamUrl)}`)).status, 403);
+    const provider = await (await fetch(`${base}/api/streams/fast/movie/123`)).json();
+    check(provider.streams[0]);
+    const cachedJson = await (await fetch(`${base}/api/streams/movie/123`)).json();
+    assert.equal(cachedJson.cached, true);
+    check(cachedJson.streams[0]);
+    const response = await fetch(`${base}/api/streams/movie/123?stream=1`);
+    const received = [];
+    for await (const event of events(response.body)) received.push(event);
+    check(received.find(event => event.event === 'provider').data.streams[0]);
+    assert.equal(received.find(event => event.event === 'complete').data.cached, true);
+    const freshResponse = await fetch(`${base}/api/streams/movie/123?stream=1&force=1`);
+    const fresh = [];
+    for await (const event of events(freshResponse.body)) fresh.push(event);
+    check(fresh.find(event => event.event === 'provider').data.streams[0]);
+    assert.equal(fresh.find(event => event.event === 'complete').data.cached, undefined);
+  } finally {
+    if (child) await stopServer(child);
+    await new Promise(resolve => upstream.close(resolve));
+  }
+});
+
+test('routes extensionless non-HLS Byse sources through the file proxy', () => {
+  const [stream] = processByseStreams([{
+    url: 'https://cdn.example/video?id=123',
+    byseEmbedUrl: 'https://byse.test/e/video123',
+    byseIsHls: false
+  }], 'https://api.example');
+  assert.equal(new URL(stream.url).pathname, '/ts-proxy');
+  assert.equal(stream.byseEmbed.url, 'https://byse.test/e/video123');
 });
 
 test('completes even when no selected providers are enabled', { timeout: 15000 }, async () => {

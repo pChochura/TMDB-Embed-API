@@ -841,6 +841,7 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
               url: item.url,
               quality: quality,
               provider: 'polish',
+              ...(item.byseEmbedUrl ? { byseEmbedUrl: item.byseEmbedUrl, byseIsHls: item.byseIsHls } : {}),
               headers: item.headers || {
                 'User-Agent': DEFAULT_UA
               }
@@ -923,10 +924,18 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
       hosterCandidates.map(async (s) => {
         try {
           const embedUrl = s.url;
-          const directUrl = await resolveHosterStreamUrl(embedUrl, { timeout: 6000, axiosInstance });
+          let byseEmbedUrl;
+          let byseIsHls;
+          const directUrl = await resolveHosterStreamUrl(embedUrl, {
+            timeout: 6000, axiosInstance, onByseResolved: (url, isHls) => { byseEmbedUrl = url; byseIsHls = isHls; }
+          });
           if (directUrl && directUrl !== embedUrl) {
             s.url = directUrl;
-            s.headers = playbackHeadersForEmbed(embedUrl);
+            s.headers = playbackHeadersForEmbed(byseEmbedUrl || embedUrl);
+            if (byseEmbedUrl) {
+              s.byseEmbedUrl = byseEmbedUrl;
+              s.byseIsHls = byseIsHls;
+            }
           }
         } catch {
           // keep embed fallback

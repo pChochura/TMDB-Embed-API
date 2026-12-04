@@ -42,8 +42,7 @@
 - **Status & Health Panel** – Live metrics, provider status, endpoint list, and per-provider functional checks (configurable check title via TMDB ID).
 - **Config Propagation** – Overrides mirrored to `process.env` for legacy compatibility (no `.env` required after first save).
 - **Back-Navigation Safe** – Cache-control + visibility/session revalidation.
-- **Optional Stream Proxy Layer** – When enabled, rewrites returned stream URLs so HLS playlists, TS segments, and subtitles are served through internal endpoints (`/m3u8-proxy`, `/ts-proxy`, `/sub-proxy`) allowing uniform headers, origin shielding, and optional segment caching.
-  When active the API omits per-stream `headers` objects from responses (they're no longer needed by clients) to avoid leaking upstream header requirements.
+- **Byse Stream Proxy** – Resolved Byse playback links use signed internal proxy URLs for playlists and media, and include the original embed for optional client-side extraction.
 
   Proxy Tuning Parameters (query flags accepted by `/ts-proxy` – defaults shown):
   - `clampOpen` (on) – If a client sends an ambiguous `Range: bytes=0-`, constrain it to an initial window of `openChunkKB` (default 4096 KB) to avoid huge first reads.
@@ -58,7 +57,6 @@
   - Synthetic partials auto-disable when `progressiveOpen` is active (real progressive ranges preferred).
   - Player tail probes (e.g., VLC metadata scans) are accelerated by the cached tail window.
   - Forced 200 mode strips `Content-Range` to emulate full responses for troubleshooting.
-  - Host Overrides: `pixeldrain.*` and `video-downloads.googleusercontent.com` URLs are routed through `/ts-proxy` regardless of extension to ensure correct range + MIME handling.
 
 ---
 
@@ -157,10 +155,9 @@ resources. Render's free usage limits include outbound bandwidth and build
 minutes; check [Render's free-tier terms](https://render.com/docs/free) for
 current limits and possible overage charges.
 
-The streaming endpoints are public. Keep `ENABLE_PROXY` disabled on an
-internet-facing deployment unless access to the proxy endpoints is separately
-restricted: they accept arbitrary target URLs. The config and debug endpoints
-require an authenticated admin session.
+Byse playback uses signed proxy links even when `ENABLE_PROXY` is disabled.
+Proxy routes require API authentication and a valid server-generated signature;
+restrict access to the API on internet-facing deployments.
 
 ### docker-compose
 An example `docker-compose.yml` is included (healthcheck + `restart: unless-stopped`). Start with:
@@ -206,7 +203,7 @@ If both `TMDB_API_KEY` and `TMDB_API_KEYS` are provided, rotation uses the array
 | `ENABLE_PSTREAM_API` | PStream API flag | Default `true` |
 | `DISABLE_URL_VALIDATION` | Skip general URL checks | Default `false` |
 | `DISABLE_4KHDHUB_URL_VALIDATION` | Skip 4khdhub URL checks | Default `false` |
-| `ENABLE_PROXY` | Mount proxy routes | Default `false` |
+| `ENABLE_PROXY` | Legacy proxy setting; does not control Byse proxy links | Default `false` |
 | `PROVIDER_CHECK_TMDB_ID` | Title for dashboard functional checks | Default `278` |
 | `SHOWBOX_CACHE_DIR` | Custom Showbox cache directory | Optional |
 | `NETMIRROR_API_BASE` | NetMirror embed base URL | Optional override |
@@ -398,7 +395,7 @@ The system automatically:
 | `POST /api/restart` | Graceful restart (writes `restart.trigger` + exits) |
 | `GET /api/debug/env` | Debug environment/config snapshot |
 
-Proxy routes (mounted only when `enableProxy` is on):
+Signed proxy routes used by Byse playback:
 | Endpoint | Description |
 |----------|-------------|
 | `GET /m3u8-proxy?url=...&headers=...` | Rewrites & serves HLS playlists/segments |
@@ -470,14 +467,43 @@ comment frames keep idle connections open; proxies may still impose timeouts.
 }
 ```
 - `name` / `title` – display strings (often include quality/source hints).
-- `url` – direct upstream URL (or proxied URL when `enableProxy` is on).
+- `url` – direct upstream URL, or a signed proxy URL for resolved Byse sources.
 - `quality` – e.g. `Auto`, `1080p`, `720p`, `480p`, `4K`. Missing/unknown qualities parse as `0`.
 - `headers` – optional upstream request headers (stripped when proxying).
 - `subtitles` – optional embedded subtitle tracks (CastleTV, NetMirror, OneTouchTV, Showbox).
+- `byseEmbed` – for a successfully resolved Byse stream, `{ "url": "...", "description": "Original Byse embed for client-side stream extraction." }`. Clients can use this embed URL to perform their own Byse extraction instead of playing `url`.
+
+### Client-side Byse playback
+
+When `byseEmbed` is present, use `stream.url` for the API-provided proxy. To
+extract the stream in the browser instead, use `stream.byseEmbed.url` and run
+the Byse extraction flow in the client:
+
+```js
+const stream = response.streams.find(({ byseEmbed }) => byseEmbed);
+
+if (stream) {
+  const embedUrl = stream.byseEmbed.url;
+  // Open embedUrl in the browser or run your Byse PoW and playback
+  // extraction there, then send the resulting media URL to the player.
+} else {
+  // Use stream.url as the direct or proxy playback URL.
+}
+```
+
+Do not replace `stream.url` with `stream.byseEmbed.url` unless the client has
+completed Byse extraction. `byseEmbed.url` is an embed page, not a media URL.
+
+Byse `url` is a signed API proxy link, regardless of `enableProxy`. It proxies
+the server-extracted playback source and carries its upstream headers; the
+client-side extraction option uses `byseEmbed.url` instead. Proxy requests still
+require API authentication, including HLS playlist and segment requests. Links
+are invalidated on server restart and upstream sources may expire earlier.
+Browser-based extraction depends on the embed host's CORS and anti-bot policies.
 
 Filtering passes through `applyFilters` to enforce min quality + codec exclusions (see below).
 
-> Note: When the `enableProxy` flag is turned on, provider-specific request headers are stripped from each stream object before responding. Clients should use the proxied URL directly without adding custom Referer/Origin headers.
+> Note: Byse proxy URLs include the upstream headers in their query parameters. Clients need not set those headers themselves.
 
 ---
 
@@ -490,11 +516,11 @@ Filtering passes through `applyFilters` to enforce min quality + codec exclusion
 | `enablePStreamApi` | true | PStream API flag |
 | `disableUrlValidation` | false | Skip general URL pattern validation checks |
 | `disable4khdhubUrlValidation` | false | Skip 4khdhub-specific URL validation |
-| `enableProxy` | false | Mounts proxy routes and rewrites stream URLs through them |
+| `enableProxy` | false | Legacy proxy setting; does not control Byse proxy links |
 | `providerCheckTmdbId` | `278` | TMDB ID used by dashboard functional checks |
 | `showboxCacheDir` | — | Custom Showbox cache directory |
 
-Toggle `enableProxy` to activate the internal proxy. This adds lightweight playlist/segment/subtitle rewriting without modifying provider code. Disable it to return direct upstream URLs.
+Byse streams are proxied regardless of `enableProxy`; other streams retain their existing URLs.
 
 ---
 

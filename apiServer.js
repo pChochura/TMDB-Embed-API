@@ -15,6 +15,7 @@ const { router: devicesRouter } = require('./routes/devices');
 const { initDb } = require('./db');
 const { streamCache } = require('./utils/streamCache');
 const { fetchLatestAppVersion } = require('./utils/appVersion');
+const { createProxyRoutes, processByseStreams, requireSignedProxy } = require('./proxy/proxyServer');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -153,6 +154,12 @@ function requireAuthentication(req, res, next) {
 }
 
 app.use(requireAuthentication);
+app.use(['/m3u8-proxy', '/ts-proxy', '/sub-proxy'], requireSignedProxy);
+createProxyRoutes(app);
+
+function formatByseStreams(req, streams) {
+  return processByseStreams(streams, `${req.protocol}://${req.get('host')}`);
+}
 
 // Auth & Preferences Sync API
 app.use('/api', syncRouter);
@@ -473,6 +480,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
           streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: cacheHit.expectedRuntime });
         }
         streamedCount += streams.length;
+        streams = formatByseStreams(req, streams);
         sendEvent('provider', {
           provider: item.provider,
           durationMs: item.durationMs,
@@ -502,6 +510,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
         return bPolish - aPolish;
       });
       metrics.streamsReturned += streams.length;
+      streams = formatByseStreams(req, streams);
       return res.json({
         success: true,
         tmdbId,
@@ -584,6 +593,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
         }
         streamedCount += streams.length;
         metrics.streamsReturned += streams.length;
+        streams = formatByseStreams(req, streams);
         sendEvent('provider', { provider: name, durationMs: providerTimings[name], success: true, count: streams.length, streams });
       }
       return r;
@@ -626,7 +636,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       return bPolish - aPolish;
     });
     metrics.streamsReturned += streams.length;
-    res.json({ success:true, tmdbId, imdbId, count: streams.length, providerTimings, streams });
+    res.json({ success:true, tmdbId, imdbId, count: streams.length, providerTimings, streams: formatByseStreams(req, streams) });
   } catch (e) {
     metrics.lastError = e.message;
     console.error('[api] aggregate streams error:', e.message);
@@ -705,7 +715,7 @@ app.get('/api/streams/:provider/:type/:tmdbId', async (req,res) => {
       streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: expectedRuntime });
     }
     metrics.streamsReturned += streams.length;
-    res.json({ success:true, provider: prov.name, tmdbId, imdbId, count: streams.length, providerTimings, streams });
+    res.json({ success:true, provider: prov.name, tmdbId, imdbId, count: streams.length, providerTimings, streams: formatByseStreams(req, streams) });
   } catch (e) {
     metrics.lastError = e.message;
     res.status(500).json({ success:false, error:'INTERNAL_ERROR', message:e.message });

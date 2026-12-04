@@ -192,12 +192,20 @@ test('resolveFilemoonStreamUrl end-to-end resolution', async (t) => {
       }
     };
 
-    const resolved = await resolveFilemoonStreamUrl('https://streamlyplayero.online/e/nestedvid456/Some_Movie', {
+    let byseEmbedUrl;
+    const options = {
       axiosInstance: mockAxios,
-      timeout: 2000
-    });
+      timeout: 2000,
+      onByseResolved: url => { byseEmbedUrl = url; }
+    };
+    const wrapper = 'https://streamlyplayero.online/e/nestedvid456/Some_Movie';
+    const resolved = await resolveFilemoonStreamUrl(wrapper, options);
 
     assert.strictEqual(resolved, 'https://example.com/master.m3u8');
+    assert.strictEqual(byseEmbedUrl, 'https://bysekoze.com/e/nestedvid456');
+    byseEmbedUrl = undefined;
+    assert.strictEqual(await resolveFilemoonStreamUrl(wrapper, options), resolved);
+    assert.strictEqual(byseEmbedUrl, 'https://bysekoze.com/e/nestedvid456');
   });
 
   await t.test('falls back gracefully to embed URL on network failure', async () => {

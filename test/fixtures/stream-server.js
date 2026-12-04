@@ -4,9 +4,11 @@ const registry = require('../../providers/registry');
 const tmdb = require('../../utils/tmdb');
 
 config.port = port;
-config.defaultProviders = process.env.TEST_EMPTY === 'true' ? ['disabled'] : ['slow', 'fast', 'failed', 'disabled'];
+config.defaultProviders = process.env.TEST_EMPTY === 'true' ? ['disabled'] :
+  process.env.TEST_BYSE_URL ? ['fast'] : ['slow', 'fast', 'failed', 'disabled'];
 config.minQualities = { default: process.env.TEST_FORMAT_ERROR === 'true' ? 5 : '720p' };
 config.enableProxy = process.env.TEST_PROXY === 'true';
+if (process.env.TEST_BYSE_URL) config.disableCache = false;
 tmdb.resolveImdbId = async () => 'tt123';
 
 const pending = [];
@@ -28,7 +30,9 @@ const providers = {
   fast: {
     name: 'fast', enabled: true,
     fetch: async () => [
-      { url: 'https://example.test/fast.m3u8', quality: '1080p', headers: { Referer: 'https://example.test/' } },
+      { url: process.env.TEST_BYSE_URL || 'https://example.test/fast.m3u8', quality: '1080p',
+        headers: { Referer: 'https://example.test/' },
+        ...(process.env.TEST_BYSE_URL ? { byseEmbedUrl: 'https://byse.test/e/video123' } : {}) },
       { url: 'https://example.test/low.mp4', quality: '480p' }
     ]
   },
