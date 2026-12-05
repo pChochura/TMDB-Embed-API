@@ -29,6 +29,9 @@ const providerFunctionMap = {
   'animepahe.js': 'getAnimepaheStreams',
   'videogetter.js': 'getVideogetterStreams',
   'vidcore.js': 'getVidcoreStreams',
+  'vidsrc.js': 'getVidsrcStreams',
+  'vidfast.js': 'getVidfastStreams',
+  'vidnest.js': 'getVidnestStreams',
 };
 
 // Stats for debug endpoint
@@ -170,7 +173,7 @@ function isProviderEnabled(name) {
     return config.enableMovieWebProvider !== false;
   }
   // Sidecar-dependent and heavy providers default to disabled
-  if (['cinezo', 'hexa', 'stremiobridge'].includes(normName)) {
+  if (['cinezo', 'hexa', 'stremiobridge', 'vidfast'].includes(normName)) {
     return false;
   }
   return true;

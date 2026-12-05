@@ -112,4 +112,58 @@ async function extractPlayerStreams(options) {
   }
 }
 
-module.exports = { extractPlayerStreams, watchUrl, isStreamResponse };
+async function extractEmbedStreams(options) {
+  if (!options?.url) throw new Error('Embed URL is required');
+  await acquireSlot();
+  let browser;
+  try {
+    browser = await chromium.launch({
+      executablePath: browserExecutable(),
+      headless: true,
+      chromiumSandbox: true
+    });
+    const context = await browser.newContext({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+    });
+    const page = await context.newPage();
+    let failedDocument = null;
+    page.on('response', response => {
+      if (response.request().resourceType() === 'document' && response.status() >= 400) {
+        failedDocument = `${new URL(response.url()).hostname} returned HTTP ${response.status()}`;
+      }
+    });
+    const responsePromise = page.waitForEvent('response', {
+      predicate: isStreamResponse,
+      timeout: STREAM_TIMEOUT
+    }).then(response => ({ response }), error => ({ error }));
+    const navigation = await page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: NAVIGATION_TIMEOUT });
+    if (!navigation || !navigation.ok()) {
+      throw new Error(`Embed page returned HTTP ${navigation ? navigation.status() : 'unknown'}`);
+    }
+    const { response, error } = await responsePromise;
+    if (error) {
+      throw new Error(`No successful HLS or MP4 response within ${STREAM_TIMEOUT / 1000}s${failedDocument ? `; ${failedDocument}` : ''}`);
+    }
+    const requestHeaders = await response.request().allHeaders();
+    const headers = {};
+    for (const [source, target] of [['referer', 'Referer'], ['origin', 'Origin'], ['user-agent', 'User-Agent']]) {
+      if (requestHeaders[source]) headers[target] = requestHeaders[source];
+    }
+    return [{
+      name: options.provider,
+      title: `${options.provider} - Auto`,
+      url: response.url(),
+      quality: 'Auto',
+      provider: options.provider,
+      headers
+    }];
+  } finally {
+    try {
+      if (browser) await browser.close();
+    } finally {
+      releaseSlot();
+    }
+  }
+}
+
+module.exports = { extractPlayerStreams, extractEmbedStreams, watchUrl, isStreamResponse };

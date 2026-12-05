@@ -16,6 +16,10 @@ const { initDb } = require('./db');
 const { streamCache } = require('./utils/streamCache');
 const { fetchLatestAppVersion } = require('./utils/appVersion');
 const { createProxyRoutes, processByseStreams, requireSignedProxy } = require('./proxy/proxyServer');
+const { buildEmbedUrl: buildVidsrcEmbedUrl } = require('./providers/vidsrc');
+const { buildEmbedUrl: buildVidcoreEmbedUrl } = require('./providers/vidcore');
+const { buildEmbedUrl: buildVidfastEmbedUrl } = require('./providers/vidfast');
+const { buildEmbedUrl: buildVidnestEmbedUrl } = require('./providers/vidnest');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -360,6 +364,7 @@ app.get('/api/status', (req,res) => {
     'GET /api/status',
     'GET /api/providers',
     'GET /api/providers/:name',
+    'GET /api/embeds/:type/:tmdbId',
     'GET /api/streams/:type/:tmdbId (optional ?stream=1)',
     'GET /api/streams/:provider/:type/:tmdbId',
     'GET /api/remux/mp4 (optional ?url=...&referer=...&download=1)',
@@ -412,6 +417,68 @@ app.get('/api/providers/:name', (req,res) => {
   const p = getProvider(req.params.name);
   if (!p) return res.status(404).json({ success:false, error:'PROVIDER_NOT_FOUND' });
   res.json({ success:true, provider:{ name: p.name, enabled: p.enabled } });
+});
+
+// Exact embed URLs for the sources that can be opened by a web or native player.
+app.get('/api/embeds/:type/:tmdbId', (req,res) => {
+  const { type, tmdbId } = req.params;
+  if (!['movie','series','tv'].includes(type)) {
+    return res.status(400).json({ success:false, error:'INVALID_TYPE' });
+  }
+  if (!/^\d+$/.test(String(tmdbId)) || Number(tmdbId) <= 0) {
+    return res.status(400).json({ success:false, error:'INVALID_TMDB_ID' });
+  }
+
+  const isTv = type === 'series' || type === 'tv';
+  const season = isTv && req.query.season ? Number(req.query.season) : null;
+  const episode = isTv && req.query.episode ? Number(req.query.episode) : null;
+  if (isTv && (!Number.isInteger(season) || season < 0 || !Number.isInteger(episode) || episode < 1)) {
+    return res.status(400).json({ success:false, error:'MISSING_EPISODE', message:'TV embeds require season and episode query parameters' });
+  }
+
+  const mediaType = isTv ? 'tv' : 'movie';
+  const embeds = [
+    { serverName: 'VidSrc', quality: '1080p', sourceWebsite: 'tmdb', url: buildVidsrcEmbedUrl(tmdbId, mediaType, season, episode) },
+    { serverName: 'VidFast', quality: '1080p', sourceWebsite: 'tmdb', url: buildVidfastEmbedUrl(tmdbId, mediaType, season, episode) },
+    { serverName: 'VidNest', quality: '1080p', sourceWebsite: 'tmdb', url: buildVidnestEmbedUrl(tmdbId, mediaType, season, episode) },
+  ];
+
+  if (isTv) {
+    embeds.splice(1, 0, {
+      serverName: 'VidCore',
+      quality: '1080p',
+      sourceWebsite: 'tmdb',
+      url: buildVidcoreEmbedUrl(tmdbId, 'tv', season, episode)
+    });
+  } else {
+    embeds.splice(1, 0, {
+      serverName: 'VidCore',
+      quality: '1080p',
+      sourceWebsite: 'tmdb',
+      url: buildVidcoreEmbedUrl(tmdbId, 'movie')
+    });
+  }
+
+  const videasyServers = [
+    ['Yoru', 'yoru'],
+    ['Breach', 'breach'],
+    ['Neon', 'neon'],
+    ['Cypher', 'cypher'],
+    ['Vyse', 'vyse']
+  ];
+  for (const [name, param] of videasyServers) {
+    const url = isTv
+      ? `https://player.videasy.to/tv/${tmdbId}/${season}/${episode}?server=${param}`
+      : `https://player.videasy.to/movie/${tmdbId}?server=${param}`;
+    embeds.push({
+      serverName: `Videasy (${name})`,
+      quality: '1080p',
+      sourceWebsite: 'tmdb',
+      url
+    });
+  }
+
+  res.json({ success:true, tmdbId:Number(tmdbId), type: isTv ? 'series' : 'movie', season, episode, count: embeds.length, embeds });
 });
 
 // Aggregate streams across all enabled providers

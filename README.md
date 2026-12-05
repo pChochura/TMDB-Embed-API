@@ -295,6 +295,9 @@ The API supports a plugin system. Drop a new provider file in the `providers/` f
 - `hexa` - Hexa player streams (browser required; disabled by default)
 - `stremiobridge` - Stremio Addon Bridge (connects external Stremio HTTP addons via `STREMIO_BRIDGE_URLS` or `STREMIO_POLISH_BRIDGE_URLS`)
 - `polish` - Polish hosters & scrapers (CDA.pl, Vider, TVP VOD, Filman, and Polish Stremio bridge) with automatic kids/family dubbing priority
+- `vidsrc` - Vsembed/VidSrc direct stream extraction
+- `vidfast` - VidFast browser or worker extraction (disabled by default)
+- `vidnest` - VidNest multi-server stream extraction
 
 Providers that rely on title resolution against TMDB (`castletv`, `hdghartv`, `onetouchtv`, `zxcstreams`, `vaplayer`, `netmirror`, `polish`) require at least one TMDB API key configured.
 
@@ -388,6 +391,7 @@ The system automatically:
 | `GET /api/status` | Metrics + providers + endpoints + `providerCheckTmdbId` |
 | `GET /api/providers` | All providers with enabled status |
 | `GET /api/providers/:name` | Single provider status |
+| `GET /api/embeds/:type/:tmdbId` | Exact embed URLs (`type` = movie\|series; TV supports `?season=&episode=`) |
 | `GET /api/streams/:type/:tmdbId` | Aggregate streams (`type` = movie\|series; supports `?season=&episode=`) |
 | `GET /api/streams/:provider/:type/:tmdbId` | Provider-specific streams (same query params) |
 | `GET /api/config` | `{ merged, override, overridePath }` (admin session required) |

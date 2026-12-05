@@ -14,6 +14,11 @@ function getBaseUrl(ctx = {}) {
   return custom.replace(/\/+$/, '');
 }
 
+function buildEmbedUrl(tmdbId, mediaType = 'movie', season = null, episode = null) {
+  if (mediaType === 'movie') return `https://vidcore.io/movie/${encodeURIComponent(tmdbId)}?autoPlay=true`;
+  return `https://vidcore.io/tv/${encodeURIComponent(tmdbId)}/${encodeURIComponent(season)}/${encodeURIComponent(episode)}?autoPlay=true`;
+}
+
 /**
  * Parses NDJSON or JSON response from vidcore resolver into raw stream items.
  *
@@ -209,4 +214,4 @@ async function getVidcoreStreams(tmdbId, mediaType = 'movie', season = null, epi
   }
 }
 
-module.exports = { getVidcoreStreams, getBaseUrl, parseResolverPayload, resolveVidcoreInProcess };
+module.exports = { getVidcoreStreams, getBaseUrl, parseResolverPayload, resolveVidcoreInProcess, buildEmbedUrl };
