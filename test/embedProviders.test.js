@@ -32,10 +32,7 @@ test('VidNest custom Base64 substitution decrypts standard Base64 payloads', () 
 
 test('registry exposes new embed providers', () => {
   const names = listProviders().map(provider => provider.name);
-  assert.ok(names.includes('vidsrc'));
   assert.ok(names.includes('vidfast'));
-  assert.ok(names.includes('vidnest'));
 
-  assert.equal(getProvider('vidsrc').enabled, true);
-  assert.equal(getProvider('vidnest').enabled, true);
+  assert.equal(getProvider('vidfast').enabled, true);
 });

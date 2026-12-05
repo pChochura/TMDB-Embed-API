@@ -2,8 +2,21 @@ const axios = require('axios');
 
 const VIDLINK_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
-    'Referer': 'https://vidlink.pro'
+    'Referer': 'https://vidlink.pro/',
+    'Origin': 'https://vidlink.pro'
 };
+
+function normalizeStreamHeaders(headers) {
+    const normalized = { ...(headers || {}) };
+    const userAgent = normalized['User-Agent'] || normalized['user-agent'];
+    const referer = normalized.Referer || normalized.referer;
+    const origin = normalized.Origin || normalized.origin;
+    return {
+        'User-Agent': userAgent || VIDLINK_HEADERS['User-Agent'],
+        'Referer': referer || VIDLINK_HEADERS.Referer,
+        'Origin': origin || VIDLINK_HEADERS.Origin
+    };
+}
 
 function qualityToNumber(quality) {
     if (quality === '4k') return 2160;
@@ -55,7 +68,7 @@ async function getVidlinkStreams(tmdbId, mediaType = 'movie', seasonNum = null, 
                 url: entry.url,
                 quality: qualityKey,
                 provider: 'Vidlink',
-                headers: entry.headers || {}
+                headers: normalizeStreamHeaders(entry.headers)
             }));
 
         if (streams.length === 0) {

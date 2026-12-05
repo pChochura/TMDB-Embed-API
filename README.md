@@ -295,9 +295,9 @@ The API supports a plugin system. Drop a new provider file in the `providers/` f
 - `hexa` - Hexa player streams (browser required; disabled by default)
 - `stremiobridge` - Stremio Addon Bridge (connects external Stremio HTTP addons via `STREMIO_BRIDGE_URLS` or `STREMIO_POLISH_BRIDGE_URLS`)
 - `polish` - Polish hosters & scrapers (CDA.pl, Vider, TVP VOD, Filman, and Polish Stremio bridge) with automatic kids/family dubbing priority
-- `vidsrc` - Vsembed/VidSrc direct stream extraction
-- `vidfast` - VidFast browser or worker extraction (disabled by default)
-- `vidnest` - VidNest multi-server stream extraction
+- `vidsrc` - Vsembed/VidSrc embed catalog only (direct host currently Cloudflare-blocked)
+- `vidfast` - VidFast browser or worker extraction
+- `vidnest` - VidNest embed catalog only (direct extraction disabled while upstream sources are unstable)
 
 Providers that rely on title resolution against TMDB (`castletv`, `hdghartv`, `onetouchtv`, `zxcstreams`, `vaplayer`, `netmirror`, `polish`) require at least one TMDB API key configured.
 

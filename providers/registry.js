@@ -46,6 +46,7 @@ function getProviderFiles() {
   const providersDir = path.join(__dirname);
   return fs.readdirSync(providersDir)
     .filter(file => file.endsWith('.js') && file !== 'registry.js')
+    .filter(file => !['vidsrc.js', 'vidnest.js'].includes(file))
     .map(file => {
       const lowerName = path.parse(file).name.toLowerCase();
       const mappedFunc = providerFunctionMap[file] ||
@@ -173,7 +174,7 @@ function isProviderEnabled(name) {
     return config.enableMovieWebProvider !== false;
   }
   // Sidecar-dependent and heavy providers default to disabled
-  if (['cinezo', 'hexa', 'stremiobridge', 'vidfast'].includes(normName)) {
+  if (['cinezo', 'hexa', 'stremiobridge', 'vidnest', 'vidsrc'].includes(normName)) {
     return false;
   }
   return true;

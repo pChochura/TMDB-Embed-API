@@ -1,6 +1,7 @@
 const axios = require('axios');
 const { config } = require('../utils/config');
 const { resolveVidcoreInProcess } = require('./vidcore/resolver');
+const { extractEmbedStreams } = require('../utils/browserStreams');
 
 /**
  * Resolves base URL dynamically from context, user-config, or environment.
@@ -130,7 +131,19 @@ async function getVidcoreStreams(tmdbId, mediaType = 'movie', season = null, epi
       );
     } catch (err) {
       console.error(`[VidCore] In-process extraction failed for ${effectiveMediaType} ${effectiveTmdbId}:`, err.message);
-      return [];
+      try {
+        const isMovie = effectiveMediaType === 'movie';
+        const embedUrl = isMovie
+          ? `https://vidcore.io/movie/${effectiveTmdbId}?autoPlay=true`
+          : `https://vidcore.io/tv/${effectiveTmdbId}/${effectiveSeason || 1}/${effectiveEpisode || 1}?autoPlay=true`;
+        return await extractEmbedStreams({
+          provider: 'VidCore',
+          url: embedUrl
+        });
+      } catch (fallbackErr) {
+        console.error(`[VidCore] Browser extraction failed: ${fallbackErr.message}`);
+        return [];
+      }
     }
   }
 
