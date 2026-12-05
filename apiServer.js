@@ -7,7 +7,7 @@ const { authenticate, issueSession, requireAuth, getSession, updatePassword, env
 const path = require('path');
 const { listProviders, getProvider, getCookieStats } = require('./providers/registry');
 const { resolveImdbId, getDetails } = require('./utils/tmdb');
-const { applyFilters, filterFalsePositives } = require('./utils/streamFilters');
+const { applyFilters, filterFalsePositives, applyLowEndProfile, applyMaxQuality, resolveLowEndProfile } = require('./utils/streamFilters');
 const { isFfmpegAvailable, streamRemux } = require('./utils/remux');
 const { validateStream, validateStreams } = require('./utils/streamValidator');
 const syncRouter = require('./routes/sync');
@@ -146,7 +146,9 @@ function requireAuthentication(req, res, next) {
           return next();
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Ignore malformed Basic authorization headers.
+    }
   }
 
   // 5. Unauthenticated -> 401 with HTTP Auth challenge
@@ -162,7 +164,19 @@ app.use(['/m3u8-proxy', '/ts-proxy', '/sub-proxy'], requireSignedProxy);
 createProxyRoutes(app);
 
 function formatByseStreams(req, streams) {
-  return processByseStreams(streams, `${req.protocol}://${req.get('host')}`);
+  const quality = req.query.profile === 'low-end' || resolveLowEndProfile(req)
+    ? (req.query.quality || req.query.maxQuality || '720p')
+    : (req.query.quality || req.query.maxQuality || null);
+  return processByseStreams(streams, `${req.protocol}://${req.get('host')}`, quality);
+}
+
+function applyDeviceProfile(req, streams) {
+  if (!Array.isArray(streams)) return [];
+  if (req.query.profile === 'low-end' || resolveLowEndProfile(req)) return applyLowEndProfile(streams);
+  if (req.query.quality || req.query.maxQuality) {
+    return applyMaxQuality(streams, req.query.quality || req.query.maxQuality);
+  }
+  return streams;
 }
 
 // Auth & Preferences Sync API
@@ -522,6 +536,7 @@ app.get('/api/streams/:type/:tmdbId', async (req,res) => {
       ? [clientLang]
       : config.allowedLanguages;
     let filtered = applyFilters(streams, 'aggregate', config.minQualities, config.excludeCodecs, allowedLangs, config.excludeLanguages);
+    filtered = applyDeviceProfile(req, filtered);
     filtered = filterFalsePositives(filtered, {
       type,
       season,
@@ -778,6 +793,7 @@ app.get('/api/streams/:provider/:type/:tmdbId', async (req,res) => {
       year: expectedYear,
       runtime: expectedRuntime
     });
+    streams = applyDeviceProfile(req, streams);
     if (req.query.validate === '1' || req.query.check === '1') {
       streams = await validateStreams(streams, { filterInvalid: true, type, season, episode, expectedRuntimeMinutes: expectedRuntime });
     }

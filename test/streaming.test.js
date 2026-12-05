@@ -5,7 +5,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 const { once } = require('node:events');
-const { processByseStreams } = require('../proxy/proxyServer');
+const { processByseStreams, filterMasterPlaylist } = require('../proxy/proxyServer');
 
 async function startServer({ proxy = false, empty = false, formatError = false, byseUrl = '' } = {}) {
   const listener = net.createServer();
@@ -208,6 +208,22 @@ test('routes extensionless non-HLS Byse sources through the file proxy', () => {
   }], 'https://api.example');
   assert.equal(new URL(stream.url).pathname, '/ts-proxy');
   assert.equal(stream.byseEmbed.url, 'https://byse.test/e/video123');
+});
+
+test('low-end proxy profile removes HLS variants above 720p', () => {
+  const lines = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080',
+    '1080.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720',
+    '720.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=854x480',
+    '480.m3u8'
+  ];
+  const filtered = filterMasterPlaylist(lines, '720p');
+  assert.equal(filtered.includes('1080.m3u8'), false);
+  assert.equal(filtered.includes('720.m3u8'), true);
+  assert.equal(filtered.includes('480.m3u8'), true);
 });
 
 test('completes even when no selected providers are enabled', { timeout: 15000 }, async () => {

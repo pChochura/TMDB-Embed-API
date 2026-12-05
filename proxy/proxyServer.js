@@ -12,9 +12,10 @@ function proxySignature(path, url, headers) {
         .update(JSON.stringify([path, url, headers])).digest('hex');
 }
 
-function signedProxyUrl(base, path, url, headers = {}) {
+function signedProxyUrl(base, path, url, headers = {}, quality = null) {
     const headerString = JSON.stringify(headers);
     const params = new URLSearchParams({ url, headers: headerString, signature: proxySignature(path, url, headerString) });
+    if (quality) params.set('quality', quality);
     return `${base}${path}?${params}`;
 }
 
@@ -31,7 +32,7 @@ function requireSignedProxy(req, res, next) {
     next();
 }
 
-function processByseStreams(streams, serverUrl) {
+function processByseStreams(streams, serverUrl, quality = null) {
     return streams.map(stream => {
         if (!stream?.byseEmbedUrl) return stream;
         const { byseEmbedUrl, byseIsHls, headers, ...rest } = stream;
@@ -39,7 +40,7 @@ function processByseStreams(streams, serverUrl) {
             ? '/ts-proxy' : '/m3u8-proxy';
         return {
             ...rest,
-            url: signedProxyUrl(serverUrl, path, stream.url, headers),
+            url: signedProxyUrl(serverUrl, path, stream.url, headers, quality),
             byseEmbed: {
                 url: byseEmbedUrl,
                 description: 'Original Byse embed for client-side stream extraction.'
@@ -169,10 +170,63 @@ function extractOriginalUrl(proxyUrl) {
     } catch { return proxyUrl; }
 }
 
-function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
+function filterMasterPlaylist(lines, maxQuality) {
+    if (!Array.isArray(lines) || !maxQuality) return lines;
+    const match = String(maxQuality).match(/(\d{3,4})p?/i);
+    if (!match) return lines;
+    const maxHeight = Number(match[1]);
+    if (!Number.isFinite(maxHeight)) return lines;
+
+    const entries = [];
+    let pending = null;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.startsWith('#EXT-X-STREAM-INF:')) {
+            pending = line;
+        } else if (pending && line.trim()) {
+            const resolution = pending.match(/RESOLUTION=\d+x(\d+)/i);
+            const height = resolution ? Number(resolution[1]) : null;
+            entries.push({ info: pending, uri: line, height });
+            pending = null;
+        } else if (!pending && (line.startsWith('#EXT-X-MEDIA:') || line.startsWith('#EXT-X-I-FRAME-STREAM-INF:') || line.startsWith('#'))) {
+            entries.push({ info: line, uri: null, height: null });
+        }
+    }
+
+    const variants = entries.filter(entry => entry.uri);
+    if (!variants.length) return lines;
+    const eligible = variants.filter(entry => entry.height === null || entry.height <= maxHeight);
+    const keep = eligible.length
+        ? eligible
+        : [variants.sort((a, b) => Math.abs((a.height || 0) - maxHeight) - Math.abs((b.height || 0) - maxHeight))[0]];
+
+    const keepUris = new Set(keep.map(entry => entry.uri));
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.startsWith('#EXT-X-STREAM-INF:')) {
+            const uri = lines[i + 1]?.trim();
+            if (uri && keepUris.has(uri)) {
+                out.push(line);
+            } else {
+                i++;
+            }
+        } else if (line.startsWith('#EXT-X-MEDIA:') || line.startsWith('#EXT-X-I-FRAME-STREAM-INF:')) {
+            out.push(line);
+        } else if (!line.startsWith('#') && keepUris.has(line.trim())) {
+            out.push(line);
+        } else if (line.startsWith('#') && !line.startsWith('#EXT-X-STREAM-INF:')) {
+            out.push(line);
+        }
+    }
+    return out;
+}
+
+function rewriteM3u8(content, targetUrl, baseProxyUrl, headers, quality = null) {
     const lines = content.split('\n');
+    const filteredLines = filterMasterPlaylist(lines, quality);
     const out = []; const segmentUrls = [];
-    for (const line of lines) {
+    for (const line of filteredLines) {
         if (line.startsWith('#')) {
             if (line.startsWith('#EXT-X-KEY:')) {
                 const uriMatch = line.match(/URI="([^"]+)"/);
@@ -199,7 +253,7 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
                     try {
                         const mediaUrl = new URL(uriMatch[1], targetUrl).href;
                         const proxyUrl = /\.m3u8(\?|$)/i.test(mediaUrl)
-                            ? signedProxyUrl(baseProxyUrl, '/m3u8-proxy', mediaUrl, headers)
+                            ? signedProxyUrl(baseProxyUrl, '/m3u8-proxy', mediaUrl, headers, quality)
                             : signedProxyUrl(baseProxyUrl, '/ts-proxy', mediaUrl, headers);
                         out.push(line.replace(uriMatch[1], proxyUrl));
                     } catch { out.push(line); }
@@ -209,7 +263,7 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
             try {
                 const abs = new URL(line.trim(), targetUrl).href;
                 if (/\.m3u8(\?|$)/i.test(abs)) {
-                    out.push(signedProxyUrl(baseProxyUrl, '/m3u8-proxy', abs, headers));
+                    out.push(signedProxyUrl(baseProxyUrl, '/m3u8-proxy', abs, headers, quality));
                 } else {
                     segmentUrls.push(abs);
                     out.push(signedProxyUrl(baseProxyUrl, '/ts-proxy', abs, headers));
@@ -218,7 +272,7 @@ function rewriteM3u8(content, targetUrl, baseProxyUrl, headers) {
         } else out.push(line);
     }
     if (segmentUrls.length && !isCacheDisabled()) {
-        Promise.all(segmentUrls.map(u => prefetchSegment(u, headers))).catch(() => undefined);
+        Promise.all(segmentUrls.slice(0, 4).map(u => prefetchSegment(u, headers))).catch(() => undefined);
     }
     return out.join('\n');
 }
@@ -237,7 +291,7 @@ function createProxyRoutes(app) {
             const text = await response.text();
             const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
             const baseProxyUrl = `${protocol}://${req.get('host')}`;
-            const rewritten = rewriteM3u8(text, targetUrl, baseProxyUrl, headers);
+            const rewritten = rewriteM3u8(text, targetUrl, baseProxyUrl, headers, req.query.quality || null);
             res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
             res.setHeader('Access-Control-Allow-Origin', '*');
@@ -520,4 +574,4 @@ function processStreamsForProxy(streams, serverUrl) {
     });
 }
 
-module.exports = { createProxyRoutes, processStreamsForProxy, processByseStreams, requireSignedProxy, rewriteM3u8 };
+module.exports = { createProxyRoutes, processStreamsForProxy, processByseStreams, requireSignedProxy, rewriteM3u8, filterMasterPlaylist };
