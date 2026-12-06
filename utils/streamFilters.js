@@ -349,11 +349,14 @@ function resolveLowEndProfile(req) {
   if (req?.query?.quality || req?.query?.maxQuality) return false;
 
   const device = String(req?.query?.device || '').toLowerCase();
-  if (device === 'low-end' || device === 'tv' || device === 'smart-tv') return true;
+  if (device === 'full' || device === 'desktop') return false;
+  if (device === 'low-end') return true;
 
-  const userAgent = String(req?.headers?.['user-agent'] || '').toLowerCase();
-  if (!userAgent) return false;
-  return /(?:smart[- ]?tv|hbbtv|tizen|web0s|webos|roku|aft[ms]?|android tv|bravia|hisense|tcl)/i.test(userAgent);
+  const ramMb = Number(req?.query?.ramMb);
+  const cpuCores = Number(req?.query?.cpuCores);
+  const ramLimited = Number.isFinite(ramMb) && ramMb > 0 && ramMb < 3072;
+  const cpuLimited = Number.isFinite(cpuCores) && cpuCores > 0 && cpuCores <= 4;
+  return ramLimited || cpuLimited;
 }
 
 const { extractSequelNumber } = require('./titleMatch');

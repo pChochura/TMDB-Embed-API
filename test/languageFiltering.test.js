@@ -199,11 +199,20 @@ test('low-end profile detects smart TV user agents and honors overrides', () => 
   assert.equal(resolveLowEndProfile({
     query: {},
     headers: { 'user-agent': 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0)' }
-  }), true);
+  }), false);
   assert.equal(resolveLowEndProfile({
     query: {},
     headers: { 'user-agent': 'Mozilla/5.0 TCL/RokuTV; Roku/DVP-12.0' }
+  }), false);
+  assert.equal(resolveLowEndProfile({
+    query: { device: 'low-end', ramMb: '2048', cpuCores: '4' }
   }), true);
+  assert.equal(resolveLowEndProfile({
+    query: { device: 'full', ramMb: '2048', cpuCores: '4' }
+  }), false);
+  assert.equal(resolveLowEndProfile({
+    query: { ramMb: '4096', cpuCores: '8' }
+  }), false);
   assert.equal(resolveLowEndProfile({
     query: { profile: 'full' },
     headers: { 'user-agent': 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0)' }

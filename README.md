@@ -410,10 +410,10 @@ The aggregate endpoint auto-resolves IMDb when needed, merges all enabled (or `d
 
 ### Low-end playback profile
 
-Stream requests automatically use the low-end profile for detected smart-TV
-user agents, including TCL, Roku, Tizen, webOS, Android TV, HbbTV, and Bravia.
-The profile keeps 720p and below, prefers H264/MP4 sources, and limits proxied
-HLS master playlists to 720p.
+Stream requests use the low-end profile only when hardware signals indicate a
+limited device: less than 3 GB RAM or 4 or fewer CPU cores. Smart-TV user agents
+alone do not trigger the profile. The profile keeps 720p and below, prefers
+H264/MP4 sources, and limits proxied HLS master playlists to 720p.
 
 - `?profile=low-end` forces the profile.
 - `?profile=full` disables automatic detection for that request.
