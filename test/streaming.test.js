@@ -210,7 +210,7 @@ test('routes extensionless non-HLS Byse sources through the file proxy', () => {
   assert.equal(stream.byseEmbed.url, 'https://byse.test/e/video123');
 });
 
-test('low-end proxy profile removes HLS variants above 720p', () => {
+test('explicit max quality removes HLS variants above 720p', () => {
   const lines = [
     '#EXTM3U',
     '#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080',

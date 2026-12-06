@@ -7,7 +7,7 @@ const { authenticate, issueSession, requireAuth, getSession, updatePassword, env
 const path = require('path');
 const { listProviders, getProvider, getCookieStats } = require('./providers/registry');
 const { resolveImdbId, getDetails } = require('./utils/tmdb');
-const { applyFilters, filterFalsePositives, applyLowEndProfile, applyMaxQuality, resolveLowEndProfile } = require('./utils/streamFilters');
+const { applyFilters, filterFalsePositives, applyMaxQuality } = require('./utils/streamFilters');
 const { isFfmpegAvailable, streamRemux } = require('./utils/remux');
 const { validateStream, validateStreams } = require('./utils/streamValidator');
 const syncRouter = require('./routes/sync');
@@ -164,15 +164,12 @@ app.use(['/m3u8-proxy', '/ts-proxy', '/sub-proxy'], requireSignedProxy);
 createProxyRoutes(app);
 
 function formatByseStreams(req, streams) {
-  const quality = req.query.profile === 'low-end' || resolveLowEndProfile(req)
-    ? (req.query.quality || req.query.maxQuality || '720p')
-    : (req.query.quality || req.query.maxQuality || null);
+  const quality = req.query.quality || req.query.maxQuality || null;
   return processByseStreams(streams, `${req.protocol}://${req.get('host')}`, quality);
 }
 
 function applyDeviceProfile(req, streams) {
   if (!Array.isArray(streams)) return [];
-  if (req.query.profile === 'low-end' || resolveLowEndProfile(req)) return applyLowEndProfile(streams);
   if (req.query.quality || req.query.maxQuality) {
     return applyMaxQuality(streams, req.query.quality || req.query.maxQuality);
   }

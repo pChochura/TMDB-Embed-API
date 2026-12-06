@@ -301,37 +301,6 @@ function applyFilters(streams, providerName, minQualitiesConfig, excludeCodecsCo
   return filtered;
 }
 
-function applyLowEndProfile(streams) {
-  if (!Array.isArray(streams)) return [];
-
-  const hasExpensiveCodec = stream => {
-    const text = `${stream.title || ''} ${stream.name || ''} ${stream.url || ''}`.toLowerCase();
-    const codecs = Array.isArray(stream.codecs) ? stream.codecs.join(' ').toLowerCase() : '';
-    return /\b(av1|hevc|h\.?265|x265|10[- ]?bit|hdr10?\+?|dolby vision|dv)\b/i.test(`${text} ${codecs}`);
-  };
-
-  return streams
-    .filter(stream => {
-      const quality = parseQuality(stream?.quality);
-      return quality === 0 || (quality <= 720 && !hasExpensiveCodec(stream));
-    })
-    .sort((a, b) => {
-      const score = stream => {
-        const quality = parseQuality(stream?.quality);
-        const text = `${stream.title || ''} ${stream.name || ''} ${stream.url || ''}`.toLowerCase();
-        let value = 0;
-        if (/\.mp4(?:[?#]|$)/i.test(stream?.url || '')) value += 4;
-        if (quality === 720) value += 3;
-        if (quality > 0 && quality < 720) value += 1;
-        if (/\b(h264|avc|x264)\b/i.test(text) ||
-            (Array.isArray(stream.codecs) && stream.codecs.some(c => /H264|AVC|x264/i.test(c)))) value += 3;
-        if (/\.m3u8(?:[?#]|$)/i.test(stream?.url || '') || /\bhls\b/i.test(text)) value += 1;
-        return value;
-      };
-      return score(b) - score(a);
-    });
-}
-
 function applyMaxQuality(streams, maxQuality) {
   if (!Array.isArray(streams) || !maxQuality) return streams || [];
   const max = parseQuality(String(maxQuality));
@@ -342,22 +311,6 @@ function applyMaxQuality(streams, maxQuality) {
   });
 }
 
-function resolveLowEndProfile(req) {
-  const profile = String(req?.query?.profile || '').toLowerCase();
-  if (profile === 'full' || profile === 'off' || profile === 'desktop') return false;
-  if (profile === 'low-end') return true;
-  if (req?.query?.quality || req?.query?.maxQuality) return false;
-
-  const device = String(req?.query?.device || '').toLowerCase();
-  if (device === 'full' || device === 'desktop') return false;
-  if (device === 'low-end') return true;
-
-  const ramMb = Number(req?.query?.ramMb);
-  const cpuCores = Number(req?.query?.cpuCores);
-  const ramLimited = Number.isFinite(ramMb) && ramMb > 0 && ramMb < 3072;
-  const cpuLimited = Number.isFinite(cpuCores) && cpuCores > 0 && cpuCores <= 4;
-  return ramLimited || cpuLimited;
-}
 
 const { extractSequelNumber } = require('./titleMatch');
 
@@ -450,9 +403,7 @@ function filterFalsePositives(streams, meta = {}) {
 
 module.exports = {
   applyFilters,
-  applyLowEndProfile,
   applyMaxQuality,
-  resolveLowEndProfile,
   filterFalsePositives,
   parseQuality,
   filterByMinQuality,

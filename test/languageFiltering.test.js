@@ -3,9 +3,6 @@ const assert = require('node:assert/strict');
 const {
   filterByLanguage,
   applyFilters,
-  applyLowEndProfile,
-  applyMaxQuality,
-  resolveLowEndProfile,
   detectStreamLanguages
 } = require('../utils/streamFilters');
 
@@ -182,50 +179,6 @@ test('applyFilters combined quality, codec and language filtering', async (t) =>
   assert.equal(res[0].title, 'Stream 1');
 });
 
-test('low-end profile caps quality and deprioritizes expensive codecs', () => {
-  const streams = [
-    { title: '4K HEVC', quality: '2160p', url: 'https://cdn.example/video.mkv' },
-    { title: '1080p H264', quality: '1080p', codecs: ['H264'], url: 'https://cdn.example/video.mp4' },
-    { title: '720p H264', quality: '720p', codecs: ['H264'], url: 'https://cdn.example/video.mp4' },
-    { title: '480p H264', quality: '480p', codecs: ['H264'], url: 'https://cdn.example/video.m3u8' }
-  ];
-
-  const lowEnd = applyLowEndProfile(streams);
-  assert.deepEqual(lowEnd.map(stream => stream.quality), ['720p', '480p']);
-  assert.deepEqual(applyMaxQuality(streams, '720p').map(stream => stream.quality), ['720p', '480p']);
-});
-
-test('low-end profile detects smart TV user agents and honors overrides', () => {
-  assert.equal(resolveLowEndProfile({
-    query: {},
-    headers: { 'user-agent': 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0)' }
-  }), false);
-  assert.equal(resolveLowEndProfile({
-    query: {},
-    headers: { 'user-agent': 'Mozilla/5.0 TCL/RokuTV; Roku/DVP-12.0' }
-  }), false);
-  assert.equal(resolveLowEndProfile({
-    query: { device: 'low-end', ramMb: '2048', cpuCores: '4' }
-  }), true);
-  assert.equal(resolveLowEndProfile({
-    query: { device: 'full', ramMb: '2048', cpuCores: '4' }
-  }), false);
-  assert.equal(resolveLowEndProfile({
-    query: { ramMb: '4096', cpuCores: '8' }
-  }), false);
-  assert.equal(resolveLowEndProfile({
-    query: { profile: 'full' },
-    headers: { 'user-agent': 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0)' }
-  }), false);
-  assert.equal(resolveLowEndProfile({
-    query: { maxQuality: '480p' },
-    headers: { 'user-agent': 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0)' }
-  }), false);
-  assert.equal(resolveLowEndProfile({
-    query: {},
-    headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131' }
-  }), false);
-});
 
 test('per-request language query param filtering logic', async (t) => {
   const sampleStreams = [

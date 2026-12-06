@@ -408,18 +408,6 @@ Signed proxy routes used by Byse playback:
 
 The aggregate endpoint auto-resolves IMDb when needed, merges all enabled (or `defaultProviders`) provider output, then applies filtering. Provider timing is returned per provider (`providerTimings`).
 
-### Low-end playback profile
-
-Stream requests use the low-end profile only when hardware signals indicate a
-limited device: less than 3 GB RAM or 4 or fewer CPU cores. Smart-TV user agents
-alone do not trigger the profile. The profile keeps 720p and below, prefers
-H264/MP4 sources, and limits proxied HLS master playlists to 720p.
-
-- `?profile=low-end` forces the profile.
-- `?profile=full` disables automatic detection for that request.
-- `?quality=480p` or `?maxQuality=480p` sets an explicit maximum.
-- `?device=tv` enables the profile without relying on user-agent detection.
-
 ### Receive sources as providers finish
 
 Add `?stream=1` to the aggregate endpoint to receive **Server-Sent Events**
