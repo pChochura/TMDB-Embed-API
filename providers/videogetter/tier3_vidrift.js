@@ -1,7 +1,52 @@
 const axios = require('axios');
 const cfg = require('./config');
+const { getTmdbApiKey } = require('../../utils/tmdbKey');
 
 const reEmbedMeta = /embedMeta\s*=\s*(\{.*?\});\s*(?:<\/script>|var\s+|const\s+|let\s+|\n)/s;
+
+function normalizeTitle(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(\s*\d{4}\s*\)\s*$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Returns the TMDB titles for an ID, or null when they cannot be determined.
+ */
+async function fetchTmdbTitles(tmdbId, mediaType) {
+  const key = getTmdbApiKey();
+  if (!key) return null;
+  const type = mediaType === 'movie' ? 'movie' : 'tv';
+  try {
+    const res = await axios.get(`https://api.themoviedb.org/3/${type}/${tmdbId}`, {
+      params: { api_key: key, language: 'en-US' },
+      timeout: 6000,
+    });
+    const d = res.data || {};
+    const titles = [d.title, d.original_title, d.name, d.original_name]
+      .map(normalizeTitle)
+      .filter(Boolean);
+    return titles.length ? titles : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * CineTV sometimes answers with a different title than the requested TMDB ID.
+ * Require an exact normalized match; substring matches would accept
+ * "Captain America: Brave New World" for "Brave". Fails open if TMDB is unreachable.
+ */
+async function cineTVTitleMatches(name, tmdbId, mediaType) {
+  if (!name || mediaType !== 'movie') return true;
+  const titles = await fetchTmdbTitles(tmdbId, mediaType);
+  if (!titles) return true;
+  return titles.includes(normalizeTitle(name));
+}
 
 async function resolveCineTV(tmdbId, mediaType = 'movie', season = 1, episode = 1) {
   const cinetvBase = (process.env.CINETV_BASE_URL || cfg.defaultCineTVBaseURL).replace(/\/+$/, '');
@@ -16,6 +61,9 @@ async function resolveCineTV(tmdbId, mediaType = 'movie', season = 1, episode = 
     });
     const data = res.data;
     if (data && data.url && !data.error) {
+      if (!(await cineTVTitleMatches(data.name, tmdbId, mediaType))) {
+        return null;
+      }
       return {
         source: 'cinetv',
         title: data.name || (mediaType === 'movie' ? `Movie ${tmdbId}` : `TV ${tmdbId} S${season}E${episode}`),
