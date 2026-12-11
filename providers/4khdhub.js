@@ -50,6 +50,39 @@ function base64Decode(str) {
 }
 
 
+function decodeBase64Param(value) {
+    if (!value) return null;
+    const normalized = String(value).replace(/ /g, '+').replace(/-/g, '+').replace(/_/g, '/');
+    if (!/^[A-Za-z0-9+/]+=*$/.test(normalized)) return null;
+    const decoded = Buffer.from(normalized, 'base64').toString('utf-8');
+    return decoded || null;
+}
+
+/**
+ * hbplay.pages.dev/?u=<b64 url>&m=<b64 mime>&t=<b64 filename> is a wrapper page around a signed
+ * direct file URL. Returns the direct URL (plus mime and filename when present); anything that is
+ * not a valid hbplay link, or does not decode to an https URL, is returned unchanged.
+ */
+function unwrapHbPlayUrl(url) {
+    const unchanged = { url, mime: null, filename: null };
+    if (!url || typeof url !== 'string') return unchanged;
+    try {
+        const parsed = new URL(url);
+        if (parsed.hostname.toLowerCase() !== 'hbplay.pages.dev') return unchanged;
+        const direct = decodeBase64Param(parsed.searchParams.get('u'));
+        if (!direct) return unchanged;
+        const directUrl = new URL(direct);
+        if (directUrl.protocol !== 'https:') return unchanged;
+        return {
+            url: directUrl.toString(),
+            mime: decodeBase64Param(parsed.searchParams.get('m')),
+            filename: decodeBase64Param(parsed.searchParams.get('t'))
+        };
+    } catch {
+        return unchanged;
+    }
+}
+
 function rot13(str) {
     return str.replace(/[A-Za-z]/g, function (char) {
         const start = char <= 'Z' ? 65 : 97;
@@ -75,7 +108,9 @@ function validateUrl(url) {
 
             // Skip validation for known reliable hosting services
             const trustedHosts = [
-                'pixeldrain.dev'
+                'pixeldrain.dev',
+                // Presigned R2 URLs are valid for GET only; a HEAD request would be rejected.
+                'r2.cloudflarestorage.com'
             ];
 
             const isTrustedHost = trustedHosts.some(host => urlObj.hostname.includes(host));
@@ -864,6 +899,26 @@ function extractHubCloudLinks(url, referer) {
                             });
                     } else if (text.includes('Download File')) {
                         console.log(`[4KHDHub] Button ${index + 1} is Download File`);
+
+                        // hbplay.pages.dev is a wrapper page around a signed direct URL; players can't open it.
+                        const unwrapped = unwrapHbPlayUrl(link);
+                        if (unwrapped.url !== link) {
+                            console.log(`[4KHDHub] Unwrapped hbplay link to direct URL: ${unwrapped.url}`);
+                            // No HEAD request: the signed URL is only valid for GET.
+                            const displayFilename = unwrapped.filename || headerDetails || 'Unknown';
+                            const titleParts = [displayFilename];
+                            if (size) titleParts.push(size);
+                            resolve({
+                                name: `4KHDHub - HubCloud${qualityLabel}`,
+                                title: titleParts.join('\n'),
+                                url: unwrapped.url,
+                                quality: quality,
+                                provider: '4khdhub',
+                                headers: {}
+                            });
+                            return;
+                        }
+
                         // Get actual filename from HEAD request
                         getFilenameFromUrl(link)
                             .then(actualFilename => {
@@ -1932,5 +1987,6 @@ async function get4KHDHubStreams(tmdbId, type, season = null, episode = null, ct
 }
 
 module.exports = {
-    get4KHDHubStreams
+    get4KHDHubStreams,
+    unwrapHbPlayUrl
 };

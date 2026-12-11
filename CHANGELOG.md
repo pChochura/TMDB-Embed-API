@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **4KHDHub HubCloud links**: the "Download File" button points at a `hbplay.pages.dev/?u=<base64>` wrapper page, which players cannot open. The provider now unwraps it to the signed direct file URL and uses the decoded filename. Presigned `r2.cloudflarestorage.com` URLs skip the HEAD-based validation, since they are only valid for GET.
+
 ## [1.3.0] - 2026-08-19
 
 ### Added
