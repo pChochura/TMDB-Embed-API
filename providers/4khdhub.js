@@ -101,14 +101,78 @@ function isArchiveUrl(url) {
     }
 }
 
+function isPixeldrainUrl(url) {
+    try {
+        return /(^|\.)pixeldrain\.(dev|net|com)$/i.test(new URL(url).hostname);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Pixeldrain answers blocked downloads (free-account hotlinking, rate limits, removed files) with a JSON
+ * error such as {"success":false,"value":"hotlink_detected"} instead of the file. Pure for testing.
+ */
+function isPixeldrainBlockedResponse(statusCode, contentType, bodySnippet) {
+    if (statusCode < 200 || statusCode >= 300) return true;
+    const type = String(contentType || '').toLowerCase();
+    if (type.includes('text/html')) return true;
+    if (!type.includes('json')) return false;
+    return /hotlink_detected|"success"\s*:\s*false/i.test(String(bodySnippet || ''));
+}
+
+/** Probes a Pixeldrain URL with a tiny ranged GET, the same way a player would request it. */
+function checkPixeldrainUrl(url) {
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (ok, reason) => {
+            if (settled) return;
+            settled = true;
+            console.log(`[4KHDHub] Pixeldrain check for ${url}: ${ok ? 'VALID' : `BLOCKED (${reason})`}`);
+            resolve(ok);
+        };
+        try {
+            const req = https.request(url, {
+                method: 'GET',
+                timeout: 10000,
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                    'Range': 'bytes=0-1023'
+                }
+            }, (res) => {
+                const contentType = res.headers['content-type'];
+                let body = '';
+                res.setEncoding('utf8');
+                res.on('data', (chunk) => {
+                    body += chunk;
+                    if (body.length >= 1024) res.destroy();
+                });
+                const done = () => {
+                    const snippet = body.slice(0, 1024);
+                    const blocked = isPixeldrainBlockedResponse(res.statusCode, contentType, snippet);
+                    finish(!blocked, `${res.statusCode} ${contentType || ''} ${snippet.slice(0, 80)}`.trim());
+                };
+                res.on('end', done);
+                res.on('close', done);
+                res.on('error', done);
+            });
+            req.on('error', (err) => finish(false, err.message));
+            req.on('timeout', () => { req.destroy(); finish(false, 'timeout'); });
+            req.end();
+        } catch (error) {
+            finish(false, error.message);
+        }
+    });
+}
+
 function validateUrl(url) {
+    if (isPixeldrainUrl(url)) return checkPixeldrainUrl(url);
     return new Promise((resolve) => {
         try {
             const urlObj = new URL(url);
 
             // Skip validation for known reliable hosting services
             const trustedHosts = [
-                'pixeldrain.dev',
                 // Presigned R2 URLs are valid for GET only; a HEAD request would be rejected.
                 'r2.cloudflarestorage.com'
             ];
@@ -1939,6 +2003,10 @@ async function get4KHDHubStreams(tmdbId, type, season = null, episode = null, ct
             console.log(`[4KHDHub] URL validation complete: ${validatedLinks.length}/${uniqueLinks.length} links are valid`);
         } else {
             console.log(`[4KHDHub] URL validation disabled, skipping validation`);
+            // Still drop Pixeldrain links that answer with an error (e.g. hotlink_detected) instead of the file.
+            const checks = await Promise.all(validatedLinks.map(async (link) =>
+                (isPixeldrainUrl(link.url) && !(await checkPixeldrainUrl(link.url))) ? null : link));
+            validatedLinks = checks.filter(Boolean);
         }
 
         // Normalize to generic stream object format
@@ -1988,5 +2056,6 @@ async function get4KHDHubStreams(tmdbId, type, season = null, episode = null, ct
 
 module.exports = {
     get4KHDHubStreams,
-    unwrapHbPlayUrl
+    unwrapHbPlayUrl,
+    isPixeldrainBlockedResponse
 };

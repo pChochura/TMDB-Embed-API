@@ -1,6 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { unwrapHbPlayUrl } = require('../providers/4khdhub');
+const { unwrapHbPlayUrl, isPixeldrainBlockedResponse } = require('../providers/4khdhub');
+
+test('isPixeldrainBlockedResponse flags hotlink and error responses', () => {
+  const hotlink = '{"success":false,"value":"hotlink_detected","message":"We have detected the use of hotlinking"}';
+  assert.strictEqual(isPixeldrainBlockedResponse(200, 'application/json', hotlink), true);
+  assert.strictEqual(isPixeldrainBlockedResponse(403, 'application/json; charset=utf-8', hotlink), true);
+  assert.strictEqual(isPixeldrainBlockedResponse(403, 'video/x-matroska', ''), true);
+  assert.strictEqual(isPixeldrainBlockedResponse(200, 'text/html', '<html>'), true);
+});
+
+test('isPixeldrainBlockedResponse accepts real file responses', () => {
+  assert.strictEqual(isPixeldrainBlockedResponse(206, 'video/x-matroska', '\x1aE\xdf\xa3'), false);
+  assert.strictEqual(isPixeldrainBlockedResponse(200, 'application/octet-stream', 'binary'), false);
+});
 
 const b64 = (s) => Buffer.from(s, 'utf-8').toString('base64');
 
