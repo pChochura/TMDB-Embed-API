@@ -15,6 +15,7 @@ const { router: devicesRouter } = require('./routes/devices');
 const { initDb } = require('./db');
 const { streamCache } = require('./utils/streamCache');
 const { fetchLatestAppVersion } = require('./utils/appVersion');
+const { createProviderReports } = require('./utils/providerReports');
 const { createProxyRoutes, processByseStreams, requireSignedProxy } = require('./proxy/proxyServer');
 const { buildEmbedUrl: buildVidsrcEmbedUrl } = require('./providers/vidsrc');
 const { buildEmbedUrl: buildVidcoreEmbedUrl } = require('./providers/vidcore');
@@ -163,9 +164,39 @@ app.use(requireAuthentication);
 app.use(['/m3u8-proxy', '/ts-proxy', '/sub-proxy'], requireSignedProxy);
 createProxyRoutes(app);
 
+const providerReports = createProviderReports({
+  getConfig: () => config,
+  disableProvider: (name, stats) => {
+    const flag = `enable${name.charAt(0).toUpperCase() + name.slice(1)}Provider`;
+    const previous = config.autoDisabledProviders && typeof config.autoDisabledProviders === 'object' ? config.autoDisabledProviders : {};
+    const ok = saveConfigPatch({
+      [flag]: false,
+      autoDisabledProviders: { ...previous, [name]: { at: new Date().toISOString(), failureRate: stats.failureRate, reports: stats.reports, reporters: stats.reporters } }
+    });
+    if (ok) console.warn(`[reports] provider ${name} auto-disabled (failureRate=${stats.failureRate.toFixed(2)}, reports=${stats.reports}, reporters=${stats.reporters})`);
+    return ok;
+  }
+});
+
+function trackServedStreams(streams) {
+  if (!Array.isArray(streams)) return;
+  const byProvider = new Map();
+  for (const s of streams) {
+    if (!s || !s.provider || typeof s.url !== 'string') continue;
+    const key = String(s.provider).toLowerCase();
+    if (!byProvider.has(key)) byProvider.set(key, []);
+    byProvider.get(key).push(s.url);
+  }
+  for (const [name, urls] of byProvider) providerReports.recordServed(name, urls);
+}
+
 function formatByseStreams(req, streams) {
   const quality = req.query.quality || req.query.maxQuality || null;
-  return processByseStreams(streams, `${req.protocol}://${req.get('host')}`, quality);
+  const out = processByseStreams(streams, `${req.protocol}://${req.get('host')}`, quality);
+  // Record both the original and the client-visible (possibly proxied) URLs.
+  trackServedStreams(streams);
+  trackServedStreams(out);
+  return out;
 }
 
 function applyDeviceProfile(req, streams) {
@@ -428,6 +459,27 @@ app.get('/api/providers/:name', (req,res) => {
   const p = getProvider(req.params.name);
   if (!p) return res.status(404).json({ success:false, error:'PROVIDER_NOT_FOUND' });
   res.json({ success:true, provider:{ name: p.name, enabled: p.enabled } });
+});
+
+// Client reports of broken streams. Providers are disabled automatically when the
+// failure rate and the number of distinct reporters reach the configured thresholds.
+app.post('/api/providers/report', (req, res) => {
+  const { provider, url, timestamp } = req.body || {};
+  const result = providerReports.report({
+    provider,
+    url,
+    timestamp,
+    reporter: req.ip,
+    isKnownProvider: n => !!getProvider(n),
+    isEnabled: n => !!getProvider(n)?.enabled
+  });
+  if (!result.ok) return res.status(result.status).json({ success: false, error: result.error });
+  res.json({ success: true, ...result, ok: undefined });
+});
+
+app.get('/api/providers/:name/reports', requireAuth, (req, res) => {
+  if (!getProvider(req.params.name)) return res.status(404).json({ success: false, error: 'PROVIDER_NOT_FOUND' });
+  res.json({ success: true, ...providerReports.stats(req.params.name) });
 });
 
 // Exact embed URLs for the sources that can be opened by a web or native player.

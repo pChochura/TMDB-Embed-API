@@ -391,6 +391,8 @@ The system automatically:
 | `GET /api/status` | Metrics + providers + endpoints + `providerCheckTmdbId` |
 | `GET /api/providers` | All providers with enabled status |
 | `GET /api/providers/:name` | Single provider status |
+| `POST /api/providers/report` | Report a broken stream: JSON `{ provider, url, timestamp }` (see below) |
+| `GET /api/providers/:name/reports` | Report statistics for a provider (admin session required) |
 | `GET /api/embeds/:type/:tmdbId` | Exact embed URLs (`type` = movie\|series; TV supports `?season=&episode=`) |
 | `GET /api/streams/:type/:tmdbId` | Aggregate streams (`type` = movie\|series; supports `?season=&episode=`) |
 | `GET /api/streams/:provider/:type/:tmdbId` | Provider-specific streams (same query params) |
@@ -407,6 +409,35 @@ Signed proxy routes used by Byse playback:
 | `GET /sub-proxy?url=...` | Subtitle passthrough proxy |
 
 The aggregate endpoint auto-resolves IMDb when needed, merges all enabled (or `defaultProviders`) provider output, then applies filtering. Provider timing is returned per provider (`providerTimings`).
+
+### Reporting broken providers
+
+Clients report a stream that failed to play with `POST /api/providers/report`
+(same API authentication as the other endpoints):
+
+```json
+{ "provider": "vixsrc", "url": "https://exact.url/served/by/the/api", "timestamp": "2026-01-01T12:00:00Z" }
+```
+
+`timestamp` is when the failure happened (ISO string or epoch seconds/milliseconds).
+It must not be in the future or older than the report window. `url` must be a
+URL this server returned for that provider within the window (for Byse, either
+the proxy URL or the original); otherwise the report is rejected with
+`URL_NOT_SERVED`. The same reporter (IP) reporting the same URL again is counted once.
+
+Failure rate = distinct reported URLs / distinct URLs served for the provider
+within the window. A provider is disabled automatically (written to
+`utils/user-config.json` as `enable<Name>Provider: false`, with details in
+`autoDisabledProviders`) when the rate reaches the threshold **and** both
+minimum counts are met. Re-enable it from the admin UI. Counters are in memory and
+reset on restart.
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `reportWindowHours` | `24` | Window for served URLs and reports |
+| `reportFailureThreshold` | `0.5` | Failure rate that triggers disabling |
+| `reportMinReports` | `3` | Minimum distinct (reporter, URL) reports |
+| `reportMinReporters` | `1` | Minimum distinct reporters |
 
 ### Receive sources as providers finish
 
