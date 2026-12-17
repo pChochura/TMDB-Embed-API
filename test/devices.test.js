@@ -156,3 +156,75 @@ test('Cross-Device Playback & SSE Signaling Contract', async (t) => {
     await stopServer(child);
   }
 });
+
+test('Device pairing: TV code, phone authorize, TV receives token', async () => {
+  const { child, base } = await startServer();
+
+  try {
+    const regRes = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'pairtester', password: 'password123' }),
+    });
+    const { token } = await regRes.json();
+    assert.ok(token);
+
+    // TV asks for a code
+    const codeRes = await fetch(`${base}/api/devices/pair/code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientName: 'Living room TV' }),
+    });
+    assert.equal(codeRes.status, 200);
+    const code = await codeRes.json();
+    assert.equal(code.success, true);
+    assert.match(code.rawUserCode, /^[A-Z0-9]{6}$/);
+    assert.equal(code.userCode, `${code.rawUserCode.slice(0, 3)}-${code.rawUserCode.slice(3)}`);
+    assert.ok(code.deviceCode);
+    assert.ok(code.verificationUrlComplete.endsWith(`/pair?code=${code.rawUserCode}`));
+    assert.equal(code.expiresIn, 300);
+
+    // Status is pending before the phone approves
+    const pending = await (await fetch(`${base}/api/devices/pair/status?deviceCode=${code.deviceCode}`)).json();
+    assert.equal(pending.status, 'pending');
+
+    // Phone validates the code, unknown codes are rejected
+    const check = await (await fetch(`${base}/api/devices/pair/check?userCode=${code.userCode}`)).json();
+    assert.equal(check.valid, true);
+    const badCheck = await fetch(`${base}/api/devices/pair/check?userCode=ZZZZZZ`);
+    assert.equal(badCheck.status, 404);
+
+    // Authorizing needs a user token
+    const anon = await fetch(`${base}/api/devices/pair/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userCode: code.rawUserCode }),
+    });
+    assert.equal(anon.status, 401);
+
+    const authRes = await fetch(`${base}/api/devices/pair/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ userCode: code.userCode }),
+    });
+    assert.equal(authRes.status, 200);
+
+    // TV polls once and gets the token, the session is then consumed
+    const done = await (await fetch(`${base}/api/devices/pair/status?deviceCode=${code.deviceCode}`)).json();
+    assert.equal(done.status, 'authorized');
+    assert.ok(done.token);
+    assert.equal(done.user.username, 'pairtester');
+    const again = await (await fetch(`${base}/api/devices/pair/status?deviceCode=${code.deviceCode}`)).json();
+    assert.equal(again.status, 'expired');
+
+    // The code cannot be used twice
+    const reuse = await fetch(`${base}/api/devices/pair/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ userCode: code.rawUserCode }),
+    });
+    assert.equal(reuse.status, 400);
+  } finally {
+    await stopServer(child);
+  }
+});

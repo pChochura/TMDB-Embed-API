@@ -1,5 +1,6 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 
 const router = express.Router();
 const JWT_SECRET = process.env.SYNC_JWT_SECRET || 'filman_sync_secret_key_change_me';
@@ -225,13 +226,258 @@ router.get('/devices/pending-command', authenticateToken, (req, res) => {
   res.json({ success: true, command });
 });
 
+// --- In-memory Device Pairing Sessions ---
+const pendingPairings = new Map();
+// Cap on unauthenticated pairing sessions so the in-memory map cannot grow without bound
+const MAX_PENDING_PAIRINGS = 1000;
+const CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function generateUserCode() {
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    const idx = crypto.randomInt(0, CODE_CHARS.length);
+    code += CODE_CHARS[idx];
+  }
+  return code;
+}
+
+function formatDisplayCode(code) {
+  if (code && code.length === 6) {
+    return `${code.slice(0, 3)}-${code.slice(3)}`;
+  }
+  return code;
+}
+
+function normalizeUserCode(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function cleanupExpiredPairings() {
+  const now = Date.now();
+  for (const [key, entry] of pendingPairings.entries()) {
+    if (entry.expiresAt <= now || entry.status === 'consumed') {
+      if (entry.sseResponse && !entry.sseResponse.writableEnded) {
+        try {
+          entry.sseResponse.end();
+        } catch (_) {}
+      }
+      pendingPairings.delete(key);
+    }
+  }
+}
+
+// 1. POST /devices/pair/code - TV requests a new pairing session
+router.post('/devices/pair/code', (req, res) => {
+  cleanupExpiredPairings();
+  if (pendingPairings.size >= MAX_PENDING_PAIRINGS) {
+    return res.status(429).json({ success: false, message: 'Too many pending pairing requests' });
+  }
+
+  const { clientName, platform } = req.body || {};
+  const deviceCode = crypto.randomUUID();
+
+  let userCode = generateUserCode();
+  let attempts = 0;
+  while (Array.from(pendingPairings.values()).some((e) => e.userCode === userCode) && attempts < 10) {
+    userCode = generateUserCode();
+    attempts++;
+  }
+
+  const displayCode = formatDisplayCode(userCode);
+  const now = Date.now();
+  const TTL_MS = 5 * 60 * 1000;
+
+  const entry = {
+    deviceCode,
+    userCode,
+    displayCode,
+    createdAt: now,
+    expiresAt: now + TTL_MS,
+    status: 'pending',
+    clientName: (clientName && typeof clientName === 'string') ? clientName.trim() : 'Android TV',
+    platform: (platform && typeof platform === 'string') ? platform.trim() : 'android_tv',
+    token: null,
+    user: null,
+    sseResponse: null,
+  };
+
+  pendingPairings.set(deviceCode, entry);
+
+  const defaultBase = process.env.WEB_BASE_URL || 'https://tiwi-player.duckdns.org';
+  const cleanBase = defaultBase.replace(/\/+$/, '');
+  const domain = cleanBase.replace(/^https?:\/\//, '');
+
+  res.json({
+    success: true,
+    deviceCode,
+    userCode: displayCode,
+    rawUserCode: userCode,
+    verificationUrl: `${cleanBase}/pair`,
+    verificationUrlComplete: `${cleanBase}/pair?code=${userCode}`,
+    verificationDomain: domain,
+    expiresIn: 300,
+    interval: 2,
+  });
+});
+
+// 2. GET /devices/pair/events - TV connects to SSE stream to wait for login
+router.get('/devices/pair/events', (req, res) => {
+  const deviceCode = req.query?.deviceCode;
+  if (!deviceCode || typeof deviceCode !== 'string') {
+    return res.status(400).json({ success: false, message: 'deviceCode is required' });
+  }
+
+  cleanupExpiredPairings();
+  const entry = pendingPairings.get(deviceCode.trim());
+  if (!entry || entry.expiresAt <= Date.now()) {
+    return res.status(404).json({ success: false, message: 'Pairing session not found or expired' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  entry.sseResponse = res;
+
+  if (entry.status === 'authorized' && entry.token) {
+    res.write(`event: authorized\ndata: ${JSON.stringify({ token: entry.token, user: entry.user })}\n\n`);
+    entry.status = 'consumed';
+  } else {
+    res.write(`event: connected\ndata: ${JSON.stringify({ status: 'waiting_for_auth', userCode: entry.displayCode })}\n\n`);
+  }
+
+  const pingInterval = setInterval(() => {
+    if (!res.writableEnded) {
+      res.write(': keep-alive\n\n');
+    }
+  }, 20000);
+
+  req.on('close', () => {
+    clearInterval(pingInterval);
+    if (entry.sseResponse === res) {
+      entry.sseResponse = null;
+    }
+  });
+});
+
+// 3. GET /devices/pair/status - Polling fallback for TV
+router.get('/devices/pair/status', (req, res) => {
+  const deviceCode = req.query?.deviceCode;
+  if (!deviceCode || typeof deviceCode !== 'string') {
+    return res.status(400).json({ success: false, message: 'deviceCode is required' });
+  }
+
+  cleanupExpiredPairings();
+  const entry = pendingPairings.get(deviceCode.trim());
+  if (!entry || entry.expiresAt <= Date.now()) {
+    return res.json({ success: true, status: 'expired' });
+  }
+
+  if (entry.status === 'authorized' && entry.token) {
+    const payload = {
+      success: true,
+      status: 'authorized',
+      token: entry.token,
+      user: entry.user,
+    };
+    entry.status = 'consumed';
+    return res.json(payload);
+  }
+
+  res.json({
+    success: true,
+    status: entry.status,
+    expiresIn: Math.max(0, Math.round((entry.expiresAt - Date.now()) / 1000)),
+  });
+});
+
+// 4. GET /devices/pair/check - Phone checks code validity before confirmation
+router.get('/devices/pair/check', (req, res) => {
+  const rawCode = req.query?.userCode || req.query?.code;
+  const normalized = normalizeUserCode(rawCode);
+
+  if (!normalized) {
+    return res.status(400).json({ success: false, valid: false, message: 'userCode is required' });
+  }
+
+  cleanupExpiredPairings();
+  const entry = Array.from(pendingPairings.values()).find(
+    (e) => e.userCode === normalized && e.expiresAt > Date.now() && e.status === 'pending'
+  );
+
+  if (!entry) {
+    return res.status(404).json({ success: false, valid: false, message: 'Invalid or expired code' });
+  }
+
+  res.json({
+    success: true,
+    valid: true,
+    userCode: entry.displayCode,
+    clientName: entry.clientName,
+    platform: entry.platform,
+    expiresIn: Math.max(0, Math.round((entry.expiresAt - Date.now()) / 1000)),
+  });
+});
+
+// 5. POST /devices/pair/authorize - Authenticated phone user approves TV sign-in
+router.post('/devices/pair/authorize', authenticateToken, (req, res) => {
+  const rawCode = req.body?.userCode || req.body?.code;
+  const normalized = normalizeUserCode(rawCode);
+
+  if (!normalized) {
+    return res.status(400).json({ success: false, message: 'userCode is required' });
+  }
+
+  cleanupExpiredPairings();
+  const entry = Array.from(pendingPairings.values()).find(
+    (e) => e.userCode === normalized && e.expiresAt > Date.now() && e.status === 'pending'
+  );
+
+  if (!entry) {
+    return res.status(400).json({ success: false, message: 'Invalid or expired pairing code' });
+  }
+
+  const tvToken = jwt.sign(
+    { id: req.user.id, username: req.user.username },
+    JWT_SECRET,
+    { expiresIn: '180d' }
+  );
+
+  entry.status = 'authorized';
+  entry.token = tvToken;
+  entry.user = { id: req.user.id, username: req.user.username };
+
+  if (entry.sseResponse && !entry.sseResponse.writableEnded) {
+    entry.sseResponse.write(
+      `event: authorized\ndata: ${JSON.stringify({ token: tvToken, user: entry.user })}\n\n`
+    );
+    entry.status = 'consumed';
+  }
+
+  res.json({
+    success: true,
+    message: 'Device authorized successfully',
+    device: {
+      clientName: entry.clientName,
+      platform: entry.platform,
+    },
+  });
+});
+
 // Helper for testing to reset registry
 function _resetDevicesForTest() {
   activeDevices.clear();
+  pendingPairings.clear();
 }
 
 module.exports = {
   router,
   _resetDevicesForTest,
   activeDevices,
+  pendingPairings,
 };
