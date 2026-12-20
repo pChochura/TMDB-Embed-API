@@ -89,7 +89,7 @@ async function getHdghartvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         }
 
         if (imdbId && imdbId.startsWith('tt')) {
-            const resolvedId = await tmdbTitleToImdbId(match.title, undefined, kind).catch(() => null);
+            const resolvedId = await tmdbTitleToImdbId(match.title, ctx?.year || (details && (details.release_date || details.first_air_date || '').slice(0, 4)) || undefined, kind).catch(() => null);
             if (resolvedId && resolvedId !== imdbId) {
                 console.log(`[HDGharTV] IMDB ID mismatch — rejecting match: expected ${imdbId}, resolved ${resolvedId}`);
                 return [];

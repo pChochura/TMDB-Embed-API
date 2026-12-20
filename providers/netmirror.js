@@ -1,4 +1,5 @@
 const { getDetails } = require('../utils/tmdb');
+const { findBestMatch } = require('../utils/titleMatch');
 
 const STREAM_CACHE_TTL = 25 * 60 * 1000;
 const PLATFORM_ORDER = ['netflix', 'primevideo', 'hotstar', 'disney'];
@@ -191,7 +192,32 @@ async function getEpisodes(api, showId, postData, config) {
     return result;
 }
 
-async function fetchPlatform(platform, title, type, season, episode) {
+function pickTitle(item) {
+    return item && (item.t || item.title || item.name || '');
+}
+
+function pickYear(item) {
+    const raw = item && (item.year || item.y || item.release_year || item.releaseYear || '');
+    const year = parseInt(String(raw).slice(0, 4), 10);
+    return Number.isFinite(year) ? year : undefined;
+}
+
+// Pick the search result that is really the requested title, or null.
+function matchNewTvResult(results, title, year, type, provider) {
+    const candidates = results.filter((r) => r && r.id && pickTitle(r)).map((r) => ({
+        title: pickTitle(r),
+        year: pickYear(r),
+        raw: r
+    }));
+    const { best } = findBestMatch(
+        { title, year: year || undefined, type },
+        candidates,
+        { provider }
+    );
+    return best ? best.raw : null;
+}
+
+async function fetchPlatform(platform, title, type, season, episode, year) {
     try {
         const config = PLATFORM_MAP[platform];
         const api = await resolveNewTvApi();
@@ -200,8 +226,8 @@ async function fetchPlatform(platform, title, type, season, episode) {
             { headers: newTvHeaders(config.ott), signal: AbortSignal.timeout(15000) }
         );
         const searchData = await searchResponse.json();
-        const first = (searchData.searchResult || [])[0];
-        if (!first || !first.id) return [];
+        const first = matchNewTvResult(searchData.searchResult || [], title, year, type, `NetMirror:${platform}`);
+        if (!first) return [];
 
         const postResponse = await fetch(
             `${api}/newtv/post.php?id=${encodeURIComponent(first.id)}`,
@@ -273,6 +299,7 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
             }
         }
         const title = ctx?.title || (details && (details.title || details.name)) || '';
+        const year = parseInt(String(ctx?.year || (details && (details.release_date || details.first_air_date || '').slice(0, 4)) || ''), 10) || null;
         if (!title) {
             console.log(`[NetMirror] No TMDB title resolved for ${tmdbId}`);
             return [];
@@ -291,7 +318,7 @@ async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null
             const fallback = await Promise.all(
                 PLATFORM_ORDER
                     .filter((platform) => platform !== 'netflix' || direct.length === 0)
-                    .map((platform) => fetchPlatform(platform, title, type, season, episode))
+                    .map((platform) => fetchPlatform(platform, title, type, season, episode, year))
             );
             const streams = hdOnly([...direct, ...fallback.flat()], true);
             streamCache.set(key, { streams, expiresAt: Date.now() + STREAM_CACHE_TTL });

@@ -160,11 +160,23 @@ function bestTitleScore(query, candidate) {
     for (const a of attempts) {
       const breakdown = scoreTitleText(q, a.text);
       if (!best || breakdown.score > best.score) {
-        best = { score: breakdown.score, breakdown, matchedOn: a.label };
+        best = { score: breakdown.score, breakdown, matchedOn: a.label, queryText: q, candidateText: a.text };
       }
     }
   }
   return best || { score: 0, breakdown: scoreTitleText('', ''), matchedOn: 'title' };
+}
+
+// Compare the distinguishing words of two titles (years, stop words and
+// quality tags ignored). "Avengers: Doomsday" vs "Avengers: Age of Ultron"
+// differ on both sides; vs "The Avengers" only the query has extra words.
+function titleWordDifference(queryText, candidateText) {
+  const words = (s) => new Set(significantTokens(normalizeStripQuality(s)).filter((w) => !/^(19|20)\d\d$/.test(w)));
+  const q = words(queryText);
+  const c = words(candidateText);
+  const queryExtra = [...q].filter((w) => !c.has(w)).length;
+  const candidateExtra = [...c].filter((w) => !q.has(w)).length;
+  return { queryExtra, candidateExtra };
 }
 
 function scoreYear(query, candidate) {
@@ -216,7 +228,7 @@ function round(n) {
   return Math.round(n * 1000) / 1000;
 }
 
-function scoreCandidate(query, candidate) {
+function scoreCandidate(query, candidate, opts = {}) {
   const text = bestTitleScore(query, candidate);
   const year = scoreYear(query.year, candidate.year);
   const type = scoreType(query.type, candidate.type);
@@ -255,7 +267,22 @@ function scoreCandidate(query, candidate) {
     }
   }
 
-  const isDisqualified = hasSeasonMismatch || hasYearMismatch || hasDurationMismatch || hasTypeMismatch || hasSequelMismatch;
+  // 6. Different title words: the best-matching title pair is not the same title.
+  //    Words missing on both sides always mismatch. When only one side has extra
+  //    words (e.g. "The Avengers" for "Avengers: Doomsday"), accept it only if
+  //    both release years are known and agree.
+  let hasTitleMismatch = false;
+  if (opts.strictTitle && text.queryText && text.candidateText && !(text.breakdown.normalized > 0)) {
+    const diff = titleWordDifference(text.queryText, text.candidateText);
+    if (diff.queryExtra > 0 && diff.candidateExtra > 0) {
+      hasTitleMismatch = true;
+    } else if (diff.queryExtra > 0 || diff.candidateExtra > 0) {
+      const yearsAgree = query.year && candidate.year && Math.abs(query.year - candidate.year) === 0;
+      hasTitleMismatch = !yearsAgree;
+    }
+  }
+
+  const isDisqualified = hasSeasonMismatch || hasYearMismatch || hasDurationMismatch || hasTypeMismatch || hasSequelMismatch || hasTitleMismatch;
   const disqualificationReason = hasSeasonMismatch
     ? 'season_episode_mismatch'
     : hasYearMismatch
@@ -266,6 +293,8 @@ function scoreCandidate(query, candidate) {
     ? 'type_mismatch'
     : hasSequelMismatch
     ? 'sequel_mismatch'
+    : hasTitleMismatch
+    ? 'title_mismatch'
     : null;
 
   if (isDisqualified) {
@@ -315,7 +344,7 @@ function findBestMatch(query, candidates, options) {
   const threshold = options.threshold || DEFAULT_THRESHOLD;
   const ranked = candidates
     .map((candidate) => {
-      const { score, breakdown, matchedOn } = scoreCandidate(query, candidate);
+      const { score, breakdown, matchedOn } = scoreCandidate(query, candidate, { strictTitle: options.strictTitle !== false });
       return { candidate, score, breakdown, matchedOn };
     })
     .sort((a, b) => b.score - a.score);
@@ -415,4 +444,4 @@ function buildRetryTitleVariants(opts) {
   return [...new Set(variants)];
 }
 
-module.exports = { findBestMatch, findBestMatchWithRetry, buildRetryTitleVariants, scoreCandidate, scoreDuration, normalizeStripQuality, extractSequelNumber };
+module.exports = { findBestMatch, findBestMatchWithRetry, buildRetryTitleVariants, scoreCandidate, scoreDuration, titleWordDifference, normalizeStripQuality, extractSequelNumber };

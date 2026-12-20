@@ -1,5 +1,6 @@
 const { createDecipheriv } = require('crypto');
 const { getDetails } = require('../utils/tmdb');
+const { findBestMatch } = require('../utils/titleMatch');
 
 const CASTLE_BASE = 'https://api.hlowb.com';
 const PKG = 'com.external.castle';
@@ -325,11 +326,20 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
             const rows = (unwrap(searchResult).rows || []);
             if (rows.length === 0) continue;
 
-            const candLc = candidate.toLowerCase();
-            match = rows.find((r) => {
-                const name = (r.title || r.name || '').toLowerCase();
-                return name.includes(candLc) || candLc.includes(name);
-            }) || null;
+            const yearNum = parseInt(year, 10) || undefined;
+            const candidates = rows
+                .map((r) => ({
+                    title: r.title || r.name || '',
+                    year: parseInt(String(r.year || r.releaseYear || r.releaseTime || r.releaseDate || '').slice(0, 4), 10) || undefined,
+                    raw: r
+                }))
+                .filter((c) => c.title);
+            const { best } = findBestMatch(
+                { title: candidate, originalTitle: title !== candidate ? title : undefined, year: yearNum },
+                candidates,
+                { provider: 'CastleTV' }
+            );
+            match = best ? best.raw : null;
             if (match) break;
         }
 

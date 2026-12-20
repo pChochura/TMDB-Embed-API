@@ -145,3 +145,20 @@ test('titleMatch hard constraints and validation', async (t) => {
     assert.equal(match.best, null);
   });
 });
+
+test('rejects earlier franchise entries for a different subtitle', () => {
+  const { findBestMatch } = require('../utils/titleMatch');
+  const query = { title: 'Avengers: Doomsday', year: 2026, type: 'movie' };
+  const quiet = { provider: 'test', quiet: true };
+  for (const [title, year] of [
+    ['The Avengers', undefined], ['The Avengers', 2012], ['Avengers: Age of Ultron', undefined],
+    ['Avengers: Endgame', undefined], ['Avengers', undefined], ['Avengers: Infinity War', 2018]
+  ]) {
+    const { best } = findBestMatch(query, [{ title, year, type: 'movie' }], quiet);
+    assert.equal(best, null, `${title} ${year} must not match`);
+  }
+  for (const title of ['Avengers: Doomsday', 'Avengers Doomsday (2026)', 'Avengers Doomsday 1080p WEB-DL']) {
+    const { best } = findBestMatch(query, [{ title, type: 'movie' }], quiet);
+    assert.ok(best, `${title} should match`);
+  }
+});
