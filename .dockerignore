@@ -16,3 +16,5 @@ tests
 coverage
 .github
 docker-compose.yml
+newpipe/.gradle
+newpipe/build

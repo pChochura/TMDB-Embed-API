@@ -498,6 +498,8 @@ function createProxyRoutes(app) {
             // If client supplied a suffix range like bytes=0- we pass it; force200 strips Range
             if (force200 && headers.Range) delete headers.Range;
             const resp = await fetch(targetUrl, upstreamOptions);
+            // A viewer who leaves must not keep the upstream download open
+            res.on('close', () => resp.body.destroy());
             if (!resp.ok && resp.status !== 206) {
                 if (debug) console.log('[ts-proxy] upstream error', resp.status);
                 return res.status(resp.status).json({ error: `TS fetch failed: ${resp.status}` });
@@ -574,4 +576,4 @@ function processStreamsForProxy(streams, serverUrl) {
     });
 }
 
-module.exports = { createProxyRoutes, processStreamsForProxy, processByseStreams, requireSignedProxy, rewriteM3u8, filterMasterPlaylist };
+module.exports = { createProxyRoutes, signedProxyUrl, processStreamsForProxy, processByseStreams, requireSignedProxy, rewriteM3u8, filterMasterPlaylist };

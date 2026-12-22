@@ -19,6 +19,13 @@ COPY routes ./routes
 COPY db ./db
 COPY README.md ./
 
+# ---------- NewPipe Extractor Stage ----------
+# The jars run on any architecture, so build them natively instead of under emulation.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk-alpine AS newpipe
+WORKDIR /newpipe
+COPY newpipe ./
+RUN ./gradlew --no-daemon installDist
+
 # ---------- Runtime Stage ----------
 FROM node:22-alpine AS runtime
 ARG VERSION=dev
@@ -29,8 +36,9 @@ ENV NODE_ENV=production \
     APP_VERSION=${VERSION}
 
 # Browser-backed providers use the system Chromium rather than downloading a browser.
+# The JRE runs NewPipe Extractor for /api/youtube/extract.
 # su-exec allows entrypoint to run root volume setup and drop privileges to app user.
-RUN apk add --no-cache chromium su-exec
+RUN apk add --no-cache chromium openjdk21-jre-headless su-exec
 
 # Create non-root user
 RUN addgroup -S app && adduser -S app -G app
@@ -46,6 +54,7 @@ COPY --from=build /app/routes ./routes
 COPY --from=build /app/db ./db
 COPY --from=build /app/package.json ./
 COPY --from=build /app/README.md ./
+COPY --from=newpipe /newpipe/build/install/newpipe/lib ./newpipe/build/install/newpipe/lib
 COPY docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && chown -R app:app /app

@@ -12,6 +12,7 @@ const { isFfmpegAvailable, streamRemux } = require('./utils/remux');
 const { validateStream, validateStreams } = require('./utils/streamValidator');
 const syncRouter = require('./routes/sync');
 const { router: devicesRouter } = require('./routes/devices');
+const youtubeRouter = require('./routes/youtube');
 const { initDb } = require('./db');
 const { streamCache } = require('./utils/streamCache');
 const { fetchLatestAppVersion } = require('./utils/appVersion');
@@ -210,6 +211,7 @@ function applyDeviceProfile(req, streams) {
 // Auth & Preferences Sync API
 app.use('/api', syncRouter);
 app.use('/api', devicesRouter);
+app.use('/api', youtubeRouter);
 
 // --- Auth Routes (login before static serving) ---
 app.post('/auth/login', (req,res) => {
@@ -410,6 +412,7 @@ app.get('/api/status', (req,res) => {
     'GET /api/streams/:type/:tmdbId (optional ?stream=1)',
     'GET /api/streams/:provider/:type/:tmdbId',
     'GET /api/remux/mp4 (optional ?url=...&referer=...&download=1)',
+    'GET /api/youtube/extract (?url=... or ?id=...)',
     'POST /api/config',
     'GET /api/config',
     'POST /api/auth/register',
@@ -899,6 +902,7 @@ const server = app.listen(PORT, HOST, () => {
   console.log('  GET  /api/streams/:type/:id');
   console.log('  POST /api/streams/:type/:id');
   console.log('  GET  /api/remux/mp4');
+  console.log('  GET  /api/youtube/extract?url=...');
   console.log('  GET  /api/validate-stream?url=...');
   console.log('  POST /api/auth/register');
   console.log('  POST /api/auth/login');
