@@ -162,3 +162,18 @@ test('rejects earlier franchise entries for a different subtitle', () => {
     assert.ok(best, `${title} should match`);
   }
 });
+
+test('compares titles in non-Latin scripts and ignores accents', () => {
+  const { findBestMatch } = require('../utils/titleMatch');
+  const quiet = { provider: 'test', quiet: true };
+  const match = (query, title) => findBestMatch(query, [{ title }], quiet).best;
+  assert.equal(match({ title: '千と千尋の神隠し' }, 'となりのトトロ'), null);
+  assert.ok(match({ title: '千と千尋の神隠し' }, '千と千尋の神隠し'));
+  assert.ok(match({ title: 'Pokémon' }, 'Pokemon'));
+});
+
+test('an exact alias match is not rejected for numbering in the main title', () => {
+  const { findBestMatch } = require('../utils/titleMatch');
+  const query = { title: 'Kaiju No. 8', aliases: ['Kaijuu 8-gou'], type: 'series' };
+  assert.ok(findBestMatch(query, [{ title: 'Kaijuu 8-gou' }], { provider: 'test', quiet: true }).best);
+});

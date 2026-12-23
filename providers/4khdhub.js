@@ -5,6 +5,7 @@ const cheerio = require('cheerio');
 const fs = require('fs').promises;
 const path = require('path');
 const { findBestMatchWithRetry, buildRetryTitleVariants } = require('../utils/titleMatch');
+const { getAliases, extractTmdbAliases } = require('../utils/tmdb');
 
 // Configuration
 const DOMAINS_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
@@ -1484,27 +1485,6 @@ async function getTMDBDetails(tmdbId, mediaType) {
     }
 }
 
-// TMDB returns alternative titles as `results` (tv) or `titles` (movie)
-function extractTmdbAliases(alternativeTitles) {
-    if (!alternativeTitles) return [];
-    const list = alternativeTitles.results || alternativeTitles.titles || [];
-    return [...new Set(list.map(entry => entry && entry.title).filter(Boolean))];
-}
-
-// Fetch alternative titles only (used when the caller supplied title/year but no aliases)
-async function getTMDBAliases(tmdbId, mediaType) {
-    const { getTmdbApiKey } = require('../utils/tmdbKey');
-    const TMDB_API_KEY = getTmdbApiKey();
-    if (!TMDB_API_KEY) return [];
-    try {
-        const response = await makeRequest(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/alternative_titles?api_key=${TMDB_API_KEY}`);
-        return extractTmdbAliases(JSON.parse(response.body));
-    } catch (error) {
-        console.warn(`[4KHDHub] Could not fetch TMDB alternative titles: ${error.message}`);
-        return [];
-    }
-}
-
 // Resolve the search result for a TMDB title using the shared matcher.
 // Returns the matched search result ({title, url, year, ...}) or null.
 async function resolveBestMatch(tmdbDetails, type, searchFn) {
@@ -1574,7 +1554,7 @@ async function get4KHDHubStreams(tmdbId, type, season = null, episode = null, ct
 
             // Supplement caller-provided details with TMDB alternative titles
             if (!tmdbDetails.aliases) {
-                tmdbDetails.aliases = await getTMDBAliases(tmdbId, tmdbType);
+                tmdbDetails.aliases = await getAliases(tmdbType, tmdbId);
             }
 
             // Search every known title variant and validate with the shared matcher

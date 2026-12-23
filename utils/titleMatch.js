@@ -27,8 +27,12 @@ function parseSequelNum(str) {
 function baseNormalize(s) {
   return s
     .toLowerCase()
+    // Fold Latin accents ("pokémon" -> "pokemon") but keep letters of every script
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .replace(/([a-z])\./g, '$1')
-    .replace(/[^\w\s]/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}_\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -109,8 +113,9 @@ function scoreTitleText(query, candidate) {
 
   const nq = normalizeStripQuality(query);
   const nc = normalizeStripQuality(candidate);
-  let normalized = nq === nc ? 1 : 0;
-  if (!normalized && nq.replace(/\s+/g, '') === nc.replace(/\s+/g, '')) normalized = 0.92;
+  // Titles that normalize to nothing carry no evidence of being the same
+  let normalized = nq && nq === nc ? 1 : 0;
+  if (!normalized && nq && nq.replace(/\s+/g, '') === nc.replace(/\s+/g, '')) normalized = 0.92;
 
   const tokenJaccardOf = () => {
     const qa = new Set(significantTokens(nq));
@@ -251,7 +256,9 @@ function scoreCandidate(query, candidate, opts = {}) {
   const qSequel = extractSequelNumber(query.title);
   const cSequel = extractSequelNumber(candidate.title);
   let hasSequelMismatch = false;
-  if (qSequel !== null && cSequel !== null && qSequel !== cSequel) {
+  if (text.breakdown.normalized === 1) {
+    // Same title (possibly via an alias), so its numbering agrees by definition
+  } else if (qSequel !== null && cSequel !== null && qSequel !== cSequel) {
     hasSequelMismatch = true;
   } else if (qSequel === null && cSequel !== null && cSequel >= 2) {
     const allQueryTitles = [query.title, query.originalTitle, ...(query.aliases || [])].filter(Boolean);

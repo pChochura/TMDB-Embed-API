@@ -233,3 +233,23 @@ test('animepahe handles invalid or missing inputs gracefully', async () => {
   const regRes = await animepahe.fetch({ tmdbId: 'nonexistent-id', type: 'movie' });
   assert.deepEqual(regRes, []);
 });
+
+test('animepahe does not return a different anime for a similar title', async () => {
+  const requested = [];
+  const searchFor = (results) => async (url, opts) => {
+    if (opts?.isSearch) return { data: results };
+    requested.push(url);
+    return null;
+  };
+  // TMDB 632856 is the live-action "Spirited" (2022)
+  const ctx = { title: 'Spirited', originalTitle: 'Spirited', year: 2022 };
+  for (const results of [
+    [{ title: 'Spirited Away', type: 'Movie', year: 2001, session: 'wrong' }],
+    [{ title: 'Spirited Away', session: 'wrong' }],
+    [{ title: 'Some Unrelated Anime', session: 'wrong' }]
+  ]) {
+    const streams = await getAnimepaheStreams(null, 'movie', null, null, { ...ctx, fetcher: searchFor(results) });
+    assert.deepEqual(streams, []);
+  }
+  assert.deepEqual(requested, [], 'no releases may be loaded for a mismatched anime');
+});

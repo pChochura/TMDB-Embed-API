@@ -76,7 +76,7 @@ function matchesQuery(title = '', query = '') {
  * Pick best matches from candidate items:
  * - Filters items that match the title query (or colon-cleaned title query)
  * - If target year is provided, prioritizes exact year (rank 0), allows ±1 year (rank 1),
- *   and discards distant years (> 1 year)
+ *   and discards items whose known year is further off, even when nothing else matched
  * - Breaks ties by shortest title length to prefer canonical releases over spinoffs
  */
 function pickMatches(results = [], params = {}) {
@@ -89,8 +89,12 @@ function pickMatches(results = [], params = {}) {
     return matchesQuery(candidateTitle, targetTitle) || matchesQuery(candidateTitle, cleanedTitle);
   });
 
-  if (params.year && matches.length > 1) {
+  if (params.year) {
     const targetY = parseInt(params.year, 10);
+    matches = matches.filter((m) => {
+      const itemY = parseInt(m.year || m.releaseYear, 10);
+      return !itemY || !targetY || Math.abs(itemY - targetY) <= 1;
+    });
     const yearOk = (m, yStr) => {
       const y = String(yStr);
       return (

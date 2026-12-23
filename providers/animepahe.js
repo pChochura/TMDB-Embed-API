@@ -1,6 +1,7 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
-const { getDetails } = require('../utils/tmdb');
+const { getDetails, getAliases } = require('../utils/tmdb');
+const { findBestMatch } = require('../utils/titleMatch');
 const { extractKwik, extractPahe } = require('../utils/resolvers/kwik');
 
 const DEFAULT_UA =
@@ -12,6 +13,9 @@ const DEFAULT_DOMAINS = [
   'https://animepahe.com',
   'https://animepahe.pw'
 ];
+
+// Other AnimePahe types (OVA, ONA, Special) can be either on TMDB
+const ANIME_TYPES = { movie: 'movie', tv: 'series' };
 
 function extractQuality(text) {
   if (!text) return 'Auto';
@@ -210,39 +214,39 @@ async function getAnimepaheStreams(tmdbId, mediaType = 'movie', season = null, e
       searchQueries.push(cleanTitle(originalTitle));
     }
 
-    let searchResults = [];
+    // Accept a result only if it is really the requested title. AnimePahe often
+    // lists romaji names, which TMDB knows as alternative titles.
+    const releaseDate = (details && (details.release_date || details.first_air_date)) || '';
+    const query = {
+      title: title || originalTitle,
+      originalTitle,
+      year: parseInt(ctx?.year || releaseDate.slice(0, 4), 10) || undefined,
+      type: isTv ? 'series' : 'movie'
+    };
+    let chosenAnime = null;
     for (const q of searchQueries) {
-      searchResults = await searchAnimePahe(q, options);
-      if (searchResults && searchResults.length > 0) break;
+      const results = (await searchAnimePahe(q, options) || []).filter((item) => item && item.title);
+      if (results.length === 0) continue;
+
+      query.aliases ??= tmdbId ? await getAliases(tmdbType, tmdbId) : [];
+      const candidates = results.map((item) => ({
+        title: item.title,
+        year: parseInt(item.year, 10) || undefined,
+        type: ANIME_TYPES[String(item.type).toLowerCase()],
+        raw: item
+      }));
+      const { best } = findBestMatch(query, candidates, { provider: 'AnimePahe' });
+      if (best) {
+        chosenAnime = best.raw;
+        break;
+      }
     }
 
-    if (!searchResults || searchResults.length === 0) {
-      console.log(`[AnimePahe] No search results on AnimePahe for: ${title}`);
+    if (!chosenAnime) {
+      console.log(`[AnimePahe] No matching anime on AnimePahe for: ${query.title}`);
       return [];
     }
 
-    // Match best candidate from results
-    const normTitle = title.toLowerCase().trim();
-    const normOrig = originalTitle.toLowerCase().trim();
-    let bestMatch = searchResults.find(
-      (item) =>
-        item.title &&
-        (item.title.toLowerCase().trim() === normTitle ||
-          item.title.toLowerCase().trim() === normOrig)
-    );
-
-    if (!bestMatch) {
-      // Substring match
-      bestMatch = searchResults.find(
-        (item) =>
-          item.title &&
-          (normTitle.includes(item.title.toLowerCase().trim()) ||
-            item.title.toLowerCase().trim().includes(normTitle))
-      );
-    }
-
-    // Fallback to first result
-    const chosenAnime = bestMatch || searchResults[0];
     const animeSession = chosenAnime.session;
     const resolvedTitle = chosenAnime.title || title;
 

@@ -46,4 +46,23 @@ async function getPolishTitle(type, tmdbId) {
     return null;
   }
 }
-module.exports = { getExternalIds, getDetails, resolveImdbId, getPolishTitle };
+// TMDB returns alternative titles as `results` (tv) or `titles` (movie)
+function extractTmdbAliases(alternativeTitles) {
+  if (!alternativeTitles) return [];
+  const list = alternativeTitles.results || alternativeTitles.titles || [];
+  return [...new Set(list.map(entry => entry && entry.title).filter(Boolean))];
+}
+async function getAliases(type, tmdbId) {
+  const key = `${type}:${tmdbId}:aliases`;
+  const cached = cache.details.get(key);
+  if (isFresh(cached)) return cached.data;
+  try {
+    const data = extractTmdbAliases(await tmdbFetchJson(`https://api.themoviedb.org/3/${type}/${tmdbId}/alternative_titles`));
+    cache.details.set(key, { data, ts: Date.now() });
+    return data;
+  } catch (err) {
+    console.warn(`[TMDB] Could not fetch alternative titles for ${type} ${tmdbId}: ${err.message}`);
+    return [];
+  }
+}
+module.exports = { getExternalIds, getDetails, resolveImdbId, getPolishTitle, getAliases, extractTmdbAliases };

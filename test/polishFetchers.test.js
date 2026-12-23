@@ -63,6 +63,10 @@ test('polishMatcher pickMatches prioritizes exact year, allows ±1 year, and ran
   const match2021 = pickMatches(candidates, { title: 'Diuna', year: '2021' });
   assert.equal(match2021[0].year, '2021');
   assert.equal(match2021[0].title, 'Diuna');
+
+  // A lone hit from another year is a different title; an unknown year is kept
+  assert.deepEqual(pickMatches([{ title: 'Spirited Away', year: 2001 }], { title: 'Spirited', year: '2022' }), []);
+  assert.equal(pickMatches([{ title: 'Spirited' }], { title: 'Spirited', year: '2022' }).length, 1);
 });
 
 test('bajeczki24 parses Meilisearch hits and extracts embed URLs accurately', () => {
