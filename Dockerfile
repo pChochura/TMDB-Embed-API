@@ -39,13 +39,15 @@ ENV NODE_ENV=production \
 # The JRE runs NewPipe Extractor for /api/youtube/extract.
 # su-exec allows entrypoint to run root volume setup and drop privileges to app user.
 # Xvfb is needed for headless display support for Cloudflare Managed Challenges
-RUN apk add --no-cache chromium openjdk21-jre-headless su-exec python3 py3-pip xvfb
+# Build dependencies for pydoll (C extensions)
+RUN apk add --no-cache chromium openjdk21-jre-headless su-exec python3 py3-pip xvfb py3-setuptools py3-cffi py3-babel
 
 # Create non-root user
 RUN addgroup -S app && adduser -S app -G app
 
-# Install pydoll-python for Cloudflare bypass (version 2.27.0 for compatibility)
-RUN pip3 install pydoll-python==2.27.0
+# Install pydoll for Cloudflare bypass (version 2.27.0 for compatibility)
+# Note: The package is named pydoll, not pydoll-python
+RUN pip3 install pydoll==2.27.0
 
 # Copy node_modules from build and necessary source
 COPY --from=build /app/node_modules ./node_modules
