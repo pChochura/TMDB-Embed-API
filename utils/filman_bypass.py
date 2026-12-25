@@ -16,13 +16,14 @@ from urllib.parse import urlparse
 try:
     from pydoll.browser import Chrome
     from pydoll.browser.options import ChromiumOptions
-    from pydoll.browser.tab import Tab
-    from pydoll.constants import Key, ScrollPosition
-    from pydoll.exceptions import ElementNotFound, PageLoadTimeout, NetworkError
+    from pydoll.logger import setup_logger
 except ImportError as e:
     print(f"Error importing pydoll: {e}")
-    print("Make sure pydoll-python==2.27.0 is installed")
+    print("Make sure pydoll is installed")
     sys.exit(1)
+
+# Setup logging
+setup_logger(level='INFO')
 
 
 async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: bool = True) -> Dict[str, Any]:
@@ -55,65 +56,32 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
     options.headless = True  # Can be False for debugging
     options.start_timeout = 30  # seconds
     
-    # Browser fingerprinting preferences
-    options.browser_preferences = {
-        "webrtc.ip_handling_policy": "disable_non_proxied_udp",
-        "webrtc.multiple_routes_enabled": False,
-        "webrtc.nonproxied_udp_enabled": False,
-    }
-    
-    # Enable WebRTC leak protection
-    options.webrtc_leak_protection = True
-    
     browser = None
+    tab = None
     try:
         # Launch browser
+        print("Creating browser instance...")
         browser = Chrome(options)
-        print("Browser launched")
+        print("Browser created")
         
         # Create new tab
-        tab = await browser.new_tab()
+        tab = await browser.create_new_tab()
         print("Tab created")
         
-        # Enable Cloudflare auto-solve if available
-        try:
-            if hasattr(tab, 'enable_auto_solve_cloudflare_captcha'):
-                await tab.enable_auto_solve_cloudflare_captcha()
-                print("Cloudflare auto-solve enabled")
-        except Exception as e:
-            print(f"Note: Cloudflare auto-solve not available: {e}")
-        
-        # Navigate to URL with Cloudflare bypass
+        # Navigate to URL
         print(f"Navigating to {url}...")
-        try:
-            # Try to use expect_and_bypass_cloudflare_captcha if available
-            if hasattr(tab, 'expect_and_bypass_cloudflare_captcha'):
-                async with tab.expect_and_bypass_cloudflare_captcha():
-                    await tab.go_to(url, timeout=timeout)
-                print("Cloudflare challenge bypassed using built-in method")
-            else:
-                # Fallback: regular navigation
-                await tab.go_to(url, timeout=timeout)
-                print("Navigated without explicit Cloudflare bypass")
-        except PageLoadTimeout:
-            print(f"Page load timeout after {timeout}ms")
-            return {
-                'success': False,
-                'error': 'page_load_timeout',
-                'html': None,
-                'cookies': {},
-                'final_url': url
-            }
+        await tab.go_to(url, timeout=timeout)
+        print("Navigation complete")
         
         # Wait a bit for page to fully load
-        await asyncio.sleep(2)
+        await asyncio.sleep(3)
         
         # Get page HTML
-        html = await tab.page_source()
-        final_url = await tab.current_url()
+        html = await tab.get_page_source()
+        final_url = await tab.get_current_url()
         
         # Get cookies
-        cookies = await tab.cookies()
+        cookies = await tab.get_cookies()
         cookie_dict = {c['name']: c['value'] for c in cookies}
         
         print(f"Successfully loaded page. Final URL: {final_url}")
@@ -130,6 +98,8 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
         
     except Exception as e:
         print(f"Error during Cloudflare bypass: {e}")
+        import traceback
+        traceback.print_exc()
         return {
             'success': False,
             'error': str(e),
@@ -138,12 +108,18 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
             'final_url': url
         }
     finally:
+        if tab:
+            try:
+                await tab.close()
+                print("Tab closed")
+            except Exception as e:
+                print(f"Error closing tab: {e}")
         if browser:
             try:
-                await browser.close()
-                print("Browser closed")
+                await browser.quit()
+                print("Browser quit")
             except Exception as e:
-                print(f"Error closing browser: {e}")
+                print(f"Error quitting browser: {e}")
 
 
 async def scrape_filman_search(query: str) -> Dict[str, Any]:

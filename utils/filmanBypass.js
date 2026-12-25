@@ -48,27 +48,30 @@ class FilmanBypass {
       const result = await this._runPython([url], { timeout });
       
       if (result.code !== 0) {
-        throw new Error(`Python script failed: ${result.stderr}`);
+        throw new Error(`Python script failed with code ${result.code}: ${result.stderr}`);
       }
       
       // Parse JSON output
       const output = result.stdout.trim();
-      const lines = output.split('\n');
       
-      // Find JSON line (skip any print statements)
+      // Find the JSON line (skip any print statements)
       let jsonLine = '';
-      for (const line of lines) {
-        if (line.startsWith('{') && line.endsWith('}')) {
-          jsonLine = line;
-          break;
+      let lastLine = '';
+      for (const line of output.split('\n')) {
+        if (line.trim().startsWith('{')) {
+          jsonLine = line.trim();
         }
+        lastLine = line.trim();
       }
       
-      if (!jsonLine) {
-        throw new Error('No JSON output from Python script');
+      // If we found a JSON line, use it; otherwise try the last line
+      const jsonToParse = jsonLine || lastLine;
+      
+      if (!jsonToParse || !jsonToParse.startsWith('{')) {
+        throw new Error(`No JSON output from Python script. Full output: ${output.substring(0, 500)}`);
       }
       
-      const data = JSON.parse(jsonLine);
+      const data = JSON.parse(jsonToParse);
       
       if (!data.success) {
         throw new Error(`Cloudflare bypass failed: ${data.error || 'Unknown error'}`);
@@ -100,7 +103,8 @@ class FilmanBypass {
       
       const pythonProcess = spawn('python3', [this.pythonScript, ...args], {
         stdio: ['pipe', 'pipe', 'pipe'],
-        timeout
+        timeout,
+        env: { ...process.env, DISPLAY: process.env.DISPLAY || ':99' }
       });
       
       let stdout = '';
