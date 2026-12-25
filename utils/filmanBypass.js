@@ -98,23 +98,23 @@ class FilmanBypass {
    * @returns {Promise<Object>} Result with HTML and cookies
    */
   async bypassCloudflare(url, options = {}) {
-    const { timeout = 60000 } = options;
+    const { timeout = 30000 } = options;
     
     await this.initialize();
     
     try {
-      console.log(`[Filman] Navigating to ${url} with Playwright...`);
+      console.log(`[Filman] Navigating to ${url} with Playwright (timeout: ${timeout}ms)...`);
       
-      // Navigate to URL with extended timeout
+      // Navigate to URL with shorter timeout and networkidle0 (faster than networkidle)
       await this.page.goto(url, { 
-        waitUntil: 'networkidle',
+        waitUntil: 'domcontentloaded',  // Changed from 'networkidle' to 'domcontentloaded'
         timeout: timeout
       });
       
       console.log(`[Filman] Navigation complete. Current URL: ${this.page.url()}`);
       
-      // Wait a bit for page to fully load and any JS to execute
-      await this.page.waitForTimeout(3000);
+      // Wait for any JS to execute (shorter wait)
+      await this.page.waitForTimeout(2000);
       
       // Get page HTML
       const html = await this.page.content();
@@ -140,6 +140,10 @@ class FilmanBypass {
       
     } catch (error) {
       console.error(`[Filman] Error during bypass:`, error.message);
+      // Get any error details
+      if (error.message && error.message.includes('Timeout')) {
+        console.error('[Filman] Navigation timed out - Cloudflare may be blocking this IP or the page is not loading');
+      }
       return {
         success: false,
         error: error.message,
