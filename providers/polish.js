@@ -7,6 +7,7 @@ const { getStremioBridgeStreams } = require('./stremiobridge');
 const { searchBajeczki24 } = require('./polish/bajeczki24');
 const { searchObejrzyj } = require('./polish/obejrzyj');
 const { searchPremiumsmart } = require('./polish/premiumsmart');
+const { searchEkino } = require('./polish/ekino');
 const { deburrPolish, cleanColonTitle, matchesQuery, pickMatches } = require('../utils/polishMatcher');
 const { resolveVidneoStreamUrl } = require('../utils/resolvers/vidneo');
 const { resolveFilemoonStreamUrl } = require('../utils/resolvers/filemoon');
@@ -842,6 +843,12 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
         searchPremiumsmart(searchParams, { timeout, axiosInstance, isKidsOrAnimation })
           .catch(() => [])
       );
+
+      // Ekino.ws (no Cloudflare, direct HTML scraping)
+      scrapeTasks.push(
+        searchEkino(searchParams, { timeout, axiosInstance, isKidsOrAnimation })
+          .catch(() => [])
+      );
     }
 
     const targetDuration = (details && (details.runtime ? details.runtime * 60 : (details.episode_run_time && details.episode_run_time[0] * 60))) ||
@@ -1014,6 +1021,7 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
 }
 
 module.exports = {
+  searchEkino,
   deburrPolish,
   getPolishStreams,
   resolveCdaStreamUrl,
