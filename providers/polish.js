@@ -14,10 +14,13 @@ const { resolveHosterStreamUrl, playbackHeadersForEmbed } = require('../utils/re
 
 // Import Filman Cloudflare bypass
 let FilmanBypass;
+let filmanBypassError = null;
 try {
   FilmanBypass = require('../utils/filmanBypass');
+  console.log('[Filman] Bypass module loaded successfully');
 } catch (error) {
-  console.warn('FilmanBypass module not available:', error.message);
+  filmanBypassError = error.message;
+  console.warn('[Filman] Bypass module not available:', error.message);
   FilmanBypass = null;
 }
 
