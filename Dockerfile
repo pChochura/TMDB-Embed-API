@@ -41,6 +41,9 @@ ENV NODE_ENV=production \
 # Xvfb is needed for headless display support for Cloudflare Managed Challenges
 RUN apk add --no-cache chromium openjdk21-jre-headless su-exec xvfb
 
+# Create non-root user
+RUN addgroup -S app && adduser -S app -G app
+
 # Copy node_modules from build and necessary source
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apiServer.js ./
