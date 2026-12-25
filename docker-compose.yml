@@ -9,6 +9,8 @@ services:
       - DEBUG=${CF_SOLVER_DEBUG:-}
     expose:
       - "407"
+    ports:
+      - "407:407"
     restart: unless-stopped
 
   tmdb-embed-api:
