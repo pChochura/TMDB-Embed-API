@@ -1,7 +1,21 @@
 services:
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    environment:
+      - LOG_LEVEL=${FLARESOLVERR_LOG_LEVEL:-info}
+      - LOG_HTML=${FLARESOLVERR_LOG_HTML:-false}
+      - CAPTCHA_SOLVER=${CAPTCHA_SOLVER:-none}
+      - TZ=Europe/Warsaw
+    ports:
+      - "8191:8191"
+    restart: unless-stopped
+
   tmdb-embed-api:
     build: .
     container_name: tmdb-embed-api
+    depends_on:
+      - flaresolverr
     environment:
       - TMDB_API_KEY=${TMDB_API_KEY:-}
       - API_SECRET_KEY=${API_SECRET_KEY:-}
@@ -23,6 +37,8 @@ services:
       - POSTGRES_PORT=5432
       - SYNC_JWT_SECRET=${SYNC_JWT_SECRET:-filman_sync_secret_key_change_me}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - FLARESOLVERR_URL=${FLARESOLVERR_URL:-http://flaresolverr:8191/v1}
+      - ENABLE_FILMAN_CLOUDFLARE_BYPASS=${ENABLE_FILMAN_CLOUDFLARE_BYPASS:-true}
     ports:
       - "8787:8787"
     volumes:

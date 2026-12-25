@@ -205,7 +205,7 @@ function normalizeConfig(base) {
   if (cfg.enablePStreamApi === undefined) cfg.enablePStreamApi = true;
   if (cfg.enableProxy === undefined) cfg.enableProxy = false; // default off
   if (cfg.enableBajeczki24 === undefined) cfg.enableBajeczki24 = true;
-  if (cfg.enableFilmanCloudflareBypass === undefined) cfg.enableFilmanCloudflareBypass = false; // Disabled by default due to Cloudflare blocking
+  if (cfg.enableFilmanCloudflareBypass === undefined) cfg.enableFilmanCloudflareBypass = true; // Disabled by default due to Cloudflare blocking
   // Proxy features removed; always use direct connections
   if (cfg.disableUrlValidation === undefined) cfg.disableUrlValidation = false;
   if (cfg.disable4khdhubUrlValidation === undefined) cfg.disable4khdhubUrlValidation = false;
@@ -259,6 +259,7 @@ function applyConfigToEnv(cfg){
   process.env.DISABLE_4KHDHUB_URL_VALIDATION = cfg.disable4khdhubUrlValidation ? 'true':'false';
   process.env.ENABLE_PROXY = cfg.enableProxy ? 'true':'false';
   process.env.ENABLE_FILMAN_CLOUDFLARE_BYPASS = cfg.enableFilmanCloudflareBypass ? 'true':'false';
+  if (cfg.flaresolverrUrl) process.env.FLARESOLVERR_URL = cfg.flaresolverrUrl; else delete process.env.FLARESOLVERR_URL;
   if (cfg.providerCheckTmdbId) process.env.PROVIDER_CHECK_TMDB_ID = String(cfg.providerCheckTmdbId);
   else delete process.env.PROVIDER_CHECK_TMDB_ID;
   // Showbox specific
@@ -292,6 +293,7 @@ function loadConfig() {
     enablePStreamApi: process.env.ENABLE_PSTREAM_API,
     showboxCacheDir: process.env.SHOWBOX_CACHE_DIR || null,
     enableFilmanCloudflareBypass: process.env.ENABLE_FILMAN_CLOUDFLARE_BYPASS,
+    flaresolverrUrl: process.env.FLARESOLVERR_URL || null,
     // Proxy/env paths removed; always direct connections
     disableUrlValidation: process.env.DISABLE_URL_VALIDATION,
     disable4khdhubUrlValidation: process.env.DISABLE_4KHDHUB_URL_VALIDATION,

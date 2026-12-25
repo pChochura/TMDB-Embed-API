@@ -558,7 +558,9 @@ async function scrapeFilman(query, options = {}) {
     // Try Cloudflare bypass if available and enabled
     if (useBypass && FilmanBypass) {
       try {
-        const bypass = new FilmanBypass();
+        const bypass = new FilmanBypass({
+          flareSolverrUrl: config.flaresolverrUrl || undefined,
+        });
         
         // Check if bypass is available
         const availability = await bypass.checkAvailability();
@@ -567,7 +569,7 @@ async function scrapeFilman(query, options = {}) {
           throw new Error('Bypass not available');
         }
         
-        console.log(`[Filman] Using Playwright Cloudflare bypass for search: ${query}`);
+        console.log(`[Filman] Using FlareSolverr bypass for search: ${query}`);
         const bypassResult = await bypass.search(query, { timeout: 60000 }); // 60 second timeout for bypass
         
         console.log(`[Filman] Bypass result: success=${bypassResult.success}, htmlSize=${bypassResult.html ? bypassResult.html.length : 0}`);
