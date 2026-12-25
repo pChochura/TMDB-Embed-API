@@ -205,7 +205,7 @@ function normalizeConfig(base) {
   if (cfg.enablePStreamApi === undefined) cfg.enablePStreamApi = true;
   if (cfg.enableProxy === undefined) cfg.enableProxy = false; // default off
   if (cfg.enableBajeczki24 === undefined) cfg.enableBajeczki24 = true;
-  if (cfg.enableFilmanCloudflareBypass === undefined) cfg.enableFilmanCloudflareBypass = true; // Disabled by default due to Cloudflare blocking
+  if (cfg.enableFilmanCloudflareBypass === undefined) cfg.enableFilmanCloudflareBypass = false; // Disabled: filman.cc managed challenge can't be solved from datacenter IPs
   // Proxy features removed; always use direct connections
   if (cfg.disableUrlValidation === undefined) cfg.disableUrlValidation = false;
   if (cfg.disable4khdhubUrlValidation === undefined) cfg.disable4khdhubUrlValidation = false;
