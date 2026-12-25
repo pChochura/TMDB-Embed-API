@@ -48,7 +48,7 @@ class FilmanBypass {
       const result = await this._runPython([url], { timeout });
       
       if (result.code !== 0) {
-        throw new Error(`Python script failed with code ${result.code}: ${result.stderr}`);
+        throw new Error(`Python script failed with code ${result.code}: ${result.stderr || result.stdout}`);
       }
       
       // Parse JSON output
@@ -68,7 +68,7 @@ class FilmanBypass {
       const jsonToParse = jsonLine || lastLine;
       
       if (!jsonToParse || !jsonToParse.startsWith('{')) {
-        throw new Error(`No JSON output from Python script. Full output: ${output.substring(0, 500)}`);
+        throw new Error(`No JSON output from Python script. Full stdout: ${output.substring(0, 500)}`);
       }
       
       const data = JSON.parse(jsonToParse);
@@ -124,6 +124,16 @@ class FilmanBypass {
       
       pythonProcess.on('error', (error) => {
         reject(error);
+      });
+      
+      // Timeout handler
+      const timer = setTimeout(() => {
+        pythonProcess.kill('SIGTERM');
+        resolve({ code: -1, stdout, stderr: 'Timeout exceeded' });
+      }, timeout);
+      
+      pythonProcess.on('close', () => {
+        clearTimeout(timer);
       });
     });
   }

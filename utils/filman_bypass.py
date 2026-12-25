@@ -18,11 +18,11 @@ try:
     from pydoll.browser.options import ChromiumOptions
     from pydoll.logger import setup_logger
 except ImportError as e:
-    print(f"Error importing pydoll: {e}")
-    print("Make sure pydoll is installed")
+    print(f"Error importing pydoll: {e}", file=sys.stderr)
+    print("Make sure pydoll is installed", file=sys.stderr)
     sys.exit(1)
 
-# Setup logging
+# Setup logging to stderr
 setup_logger(level='INFO')
 
 
@@ -38,7 +38,7 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
     Returns:
         Dict with 'html', 'cookies', 'final_url', and 'success' status
     """
-    print(f"Starting Cloudflare bypass for: {url}")
+    print(f"Starting Cloudflare bypass for: {url}", file=sys.stderr)
     
     # Configure browser options
     options = ChromiumOptions()
@@ -50,7 +50,7 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
     if no_sandbox:
         options.add_argument('--no-sandbox')
         options.add_argument('--disable-dev-shm-usage')  # Also recommended for Docker
-        print("Using --no-sandbox flag for Docker compatibility")
+        print("Using --no-sandbox flag for Docker compatibility", file=sys.stderr)
     
     # Configure for stealth mode
     options.headless = True  # Can be False for debugging
@@ -60,18 +60,18 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
     tab = None
     try:
         # Launch browser
-        print("Creating browser instance...")
+        print("Creating browser instance...", file=sys.stderr)
         browser = Chrome(options)
-        print("Browser created")
+        print("Browser created", file=sys.stderr)
         
         # Create new tab
         tab = await browser.create_new_tab()
-        print("Tab created")
+        print("Tab created", file=sys.stderr)
         
         # Navigate to URL
-        print(f"Navigating to {url}...")
+        print(f"Navigating to {url}...", file=sys.stderr)
         await tab.go_to(url, timeout=timeout)
-        print("Navigation complete")
+        print("Navigation complete", file=sys.stderr)
         
         # Wait a bit for page to fully load
         await asyncio.sleep(3)
@@ -84,9 +84,9 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
         cookies = await tab.get_cookies()
         cookie_dict = {c['name']: c['value'] for c in cookies}
         
-        print(f"Successfully loaded page. Final URL: {final_url}")
-        print(f"Got {len(cookie_dict)} cookies")
-        print(f"HTML size: {len(html)} characters")
+        print(f"Successfully loaded page. Final URL: {final_url}", file=sys.stderr)
+        print(f"Got {len(cookie_dict)} cookies", file=sys.stderr)
+        print(f"HTML size: {len(html)} characters", file=sys.stderr)
         
         return {
             'success': True,
@@ -97,9 +97,9 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
         }
         
     except Exception as e:
-        print(f"Error during Cloudflare bypass: {e}")
+        print(f"Error during Cloudflare bypass: {e}", file=sys.stderr)
         import traceback
-        traceback.print_exc()
+        traceback.print_exc(file=sys.stderr)
         return {
             'success': False,
             'error': str(e),
@@ -111,15 +111,15 @@ async def bypass_filman_cloudflare(url: str, timeout: int = 30000, no_sandbox: b
         if tab:
             try:
                 await tab.close()
-                print("Tab closed")
+                print("Tab closed", file=sys.stderr)
             except Exception as e:
-                print(f"Error closing tab: {e}")
+                print(f"Error closing tab: {e}", file=sys.stderr)
         if browser:
             try:
                 await browser.quit()
-                print("Browser quit")
+                print("Browser quit", file=sys.stderr)
             except Exception as e:
-                print(f"Error quitting browser: {e}")
+                print(f"Error quitting browser: {e}", file=sys.stderr)
 
 
 async def scrape_filman_search(query: str) -> Dict[str, Any]:
@@ -139,12 +139,12 @@ async def scrape_filman_search(query: str) -> Dict[str, Any]:
 async def main():
     """Main entry point for command-line usage."""
     if len(sys.argv) < 2:
-        print("Usage:")
-        print("  python3 filman_bypass.py <url>")
-        print("  python3 filman_bypass.py search <query>")
-        print("\nExamples:")
-        print("  python3 filman_bypass.py https://filman.cc/")
-        print("  python3 filman_bypass.py search \"Avengers Endgame\"")
+        print("Usage:", file=sys.stderr)
+        print("  python3 filman_bypass.py <url>", file=sys.stderr)
+        print("  python3 filman_bypass.py search <query>", file=sys.stderr)
+        print("\nExamples:", file=sys.stderr)
+        print("  python3 filman_bypass.py https://filman.cc/", file=sys.stderr)
+        print("  python3 filman_bypass.py search \"Avengers Endgame\"", file=sys.stderr)
         sys.exit(1)
     
     command = sys.argv[1]
@@ -167,7 +167,7 @@ async def main():
     if result.get('success') and result.get('html'):
         with open('/tmp/filman_bypass_output.html', 'w', encoding='utf-8') as f:
             f.write(result['html'])
-        print(f"\nHTML saved to /tmp/filman_bypass_output.html")
+        print(f"\nHTML saved to /tmp/filman_bypass_output.html", file=sys.stderr)
 
 
 if __name__ == "__main__":
