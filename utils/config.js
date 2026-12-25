@@ -176,7 +176,7 @@ function normalizeConfig(base) {
   // Dynamic provider enable flags (include known providers even if not yet created on disk)
   const providerNames = Array.from(new Set([...getProviderNames(), 'movieweb', 'stremiobridge']));
   const boolKeys = providerNames.map(name => `enable${name.charAt(0).toUpperCase() + name.slice(1)}Provider`);
-  boolKeys.push('disableCache', 'enablePStreamApi', 'disableUrlValidation', 'disable4khdhubUrlValidation', 'enableProxy');
+  boolKeys.push('disableCache', 'enablePStreamApi', 'disableUrlValidation', 'disable4khdhubUrlValidation', 'enableProxy', 'enableFilmanCloudflareBypass');
   
   boolKeys.forEach(k=>{ if (cfg[k] === 'true') cfg[k] = true; else if (cfg[k] === 'false') cfg[k] = false; });
 
@@ -205,6 +205,7 @@ function normalizeConfig(base) {
   if (cfg.enablePStreamApi === undefined) cfg.enablePStreamApi = true;
   if (cfg.enableProxy === undefined) cfg.enableProxy = false; // default off
   if (cfg.enableBajeczki24 === undefined) cfg.enableBajeczki24 = true;
+  if (cfg.enableFilmanCloudflareBypass === undefined) cfg.enableFilmanCloudflareBypass = true; // Enable bypass by default
   // Proxy features removed; always use direct connections
   if (cfg.disableUrlValidation === undefined) cfg.disableUrlValidation = false;
   if (cfg.disable4khdhubUrlValidation === undefined) cfg.disable4khdhubUrlValidation = false;
@@ -257,6 +258,7 @@ function applyConfigToEnv(cfg){
   process.env.DISABLE_URL_VALIDATION = cfg.disableUrlValidation ? 'true':'false';
   process.env.DISABLE_4KHDHUB_URL_VALIDATION = cfg.disable4khdhubUrlValidation ? 'true':'false';
   process.env.ENABLE_PROXY = cfg.enableProxy ? 'true':'false';
+  process.env.ENABLE_FILMAN_CLOUDFLARE_BYPASS = cfg.enableFilmanCloudflareBypass ? 'true':'false';
   if (cfg.providerCheckTmdbId) process.env.PROVIDER_CHECK_TMDB_ID = String(cfg.providerCheckTmdbId);
   else delete process.env.PROVIDER_CHECK_TMDB_ID;
   // Showbox specific
@@ -289,6 +291,7 @@ function loadConfig() {
     disableCache: process.env.DISABLE_CACHE,
     enablePStreamApi: process.env.ENABLE_PSTREAM_API,
     showboxCacheDir: process.env.SHOWBOX_CACHE_DIR || null,
+    enableFilmanCloudflareBypass: process.env.ENABLE_FILMAN_CLOUDFLARE_BYPASS,
     // Proxy/env paths removed; always direct connections
     disableUrlValidation: process.env.DISABLE_URL_VALIDATION,
     disable4khdhubUrlValidation: process.env.DISABLE_4KHDHUB_URL_VALIDATION,
