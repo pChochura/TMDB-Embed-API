@@ -559,7 +559,7 @@ async function scrapeFilman(query, options = {}) {
     if (useBypass && FilmanBypass) {
       try {
         const bypass = new FilmanBypass({
-          flareSolverrUrl: config.flaresolverrUrl || undefined,
+          cfSolverUrl: config.cfSolverUrl || undefined,
         });
         
         // Check if bypass is available

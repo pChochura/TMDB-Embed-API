@@ -1,43 +1,39 @@
 /**
- * Cloudflare bypass for filman.cc / zaluknij.cc using FlareSolverr.
+ * Cloudflare bypass for filman.cc using B00H0O/cloudflare-solver.
  *
- * FlareSolverr runs as a sidecar container and handles Cloudflare managed
- * challenges via its own headless browser. We just POST the target URL and
- * get the solved HTML back.
+ * The solver runs as a sidecar container. We POST the target URL to its
+ * /iuam endpoint. It returns cf_clearance cookies + User-Agent that we
+ * replay with axios to fetch the real HTML.
  *
- * API docs: https://github.com/FlareSolverr/FlareSolverr
+ * API: https://github.com/B00H0O/cloudflare-solver
  */
 
 const axios = require('axios');
 
-const DEFAULT_FLARESOLVERR_URL = process.env.FLARESOLVERR_URL || 'http://flaresolverr:8191/v1';
-const DEFAULT_TIMEOUT = 60000; // FlareSolverr may need up to 60 s for a challenge
+const DEFAULT_CF_SOLVER_URL = process.env.CF_SOLVER_URL || 'http://cloudflare-solver:407';
+const DEFAULT_TIMEOUT = 35000; // solver default is 29 s; give a bit extra
 
 class FilmanBypass {
   /**
    * @param {Object} opts
-   * @param {string} [opts.flareSolverrUrl] – base URL, e.g. http://flaresolverr:8191/v1
-   * @param {number} [opts.maxTimeout]      – per-request timeout in ms
+   * @param {string} [opts.cfSolverUrl]  – base URL, e.g. http://cloudflare-solver:407
+   * @param {number} [opts.maxTimeout]   – per-request timeout in ms
    */
   constructor(opts = {}) {
-    this.baseUrl = opts.flareSolverrUrl || DEFAULT_FLARESOLVERR_URL;
+    this.baseUrl = opts.cfSolverUrl || DEFAULT_CF_SOLVER_URL;
     this.maxTimeout = opts.maxTimeout || DEFAULT_TIMEOUT;
+    // Cache the solved session so we don't re-solve for every query
+    this._session = null;
+    this._sessionExpiry = 0;
   }
 
   /* ------------------------------------------------------------------ */
 
-  /** Quick health-check: can we reach FlareSolverr at all? */
+  /** Health-check: can we reach the solver? */
   async checkAvailability() {
     try {
-      // FlareSolverr doesn't have a dedicated health endpoint on /v1,
-      // but any POST with an unknown command returns 200 + errorMessage.
-      // A TCP-level failure means the container isn't reachable.
-      const res = await axios.post(
-        this.baseUrl,
-        { cmd: 'sessions.list' },
-        { timeout: 5000 }
-      );
-      return { available: true, version: res.data?.version || 'unknown' };
+      const res = await axios.get(`${this.baseUrl}/health`, { timeout: 5000 });
+      return { available: true, data: res.data };
     } catch (err) {
       return { available: false, error: err.message };
     }
@@ -46,66 +42,117 @@ class FilmanBypass {
   /* ------------------------------------------------------------------ */
 
   /**
-   * Fetch a URL through FlareSolverr, solving any Cloudflare challenge.
+   * Solve the Cloudflare challenge for a URL and get clearance cookies.
+   * Returns { cf_clearance, userAgent, cookies (header string) } or throws.
+   */
+  async _solve(url) {
+    console.log(`[CF-Solver] Solving challenge for ${url}…`);
+
+    const res = await axios.post(
+      `${this.baseUrl}/iuam`,
+      { url },
+      {
+        timeout: this.maxTimeout + 10000,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
+
+    const d = res.data;
+    if (d.status !== 'completed' && !d.headers) {
+      throw new Error(`Solver returned: ${JSON.stringify(d).slice(0, 300)}`);
+    }
+
+    // The solver returns { headers: { Cookie, "User-Agent" }, ip, elapsed, status }
+    const cookieHeader = d.headers?.Cookie || d.headers?.cookie || '';
+    const userAgent = d.headers?.['User-Agent'] || d.headers?.['user-agent'] || '';
+
+    console.log(
+      `[CF-Solver] Solved in ${d.elapsed || '?'} – ` +
+      `cookies ${cookieHeader.length} chars, UA ${userAgent.slice(0, 50)}…`
+    );
+
+    return { cookieHeader, userAgent };
+  }
+
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Get a valid session (solve or return cached).
+   * cf_clearance typically lasts 15–30 min; we cache for 10 min.
+   */
+  async _getSession(baseUrl) {
+    const now = Date.now();
+    if (this._session && this._sessionExpiry > now) {
+      return this._session;
+    }
+
+    const session = await this._solve(baseUrl);
+    this._session = session;
+    this._sessionExpiry = now + 10 * 60 * 1000; // 10 min
+    return session;
+  }
+
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Fetch a URL through the Cloudflare bypass.
    *
-   * @param {string} url      – target URL
+   * 1. Solve the challenge (or use cached session)
+   * 2. Replay the clearance cookie + UA with axios to fetch the real HTML
+   *
+   * @param {string} url
    * @param {Object} [opts]
-   * @param {number} [opts.timeout] – ms (capped to this.maxTimeout)
-   * @returns {{ success: boolean, html: string|null, cookies: Object, final_url: string, error: string|null }}
+   * @returns {{ success, html, cookies, final_url, error }}
    */
   async bypassCloudflare(url, opts = {}) {
-    const timeout = Math.min(opts.timeout || this.maxTimeout, this.maxTimeout);
-
     try {
-      console.log(`[FlareSolverr] Requesting ${url} (timeout ${timeout}ms)…`);
+      // Solve against the base domain, not the full search URL
+      const baseUrl = new URL(url).origin + '/';
+      const session = await this._getSession(baseUrl);
 
-      const res = await axios.post(
-        this.baseUrl,
-        {
-          cmd: 'request.get',
-          url,
-          maxTimeout: timeout,
+      console.log(`[CF-Solver] Fetching ${url} with clearance cookies…`);
+
+      const res = await axios.get(url, {
+        headers: {
+          'User-Agent': session.userAgent,
+          'Cookie': session.cookieHeader,
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'pl-PL,pl;q=0.9,en;q=0.8',
+          'Referer': new URL(url).origin + '/',
         },
-        {
-          timeout: timeout + 10000, // give axios a bit more than FlareSolverr
-          headers: { 'Content-Type': 'application/json' },
-        }
+        timeout: 15000,
+        maxRedirects: 5,
+        responseType: 'text',
+      });
+
+      const html = typeof res.data === 'string' ? res.data : String(res.data);
+
+      console.log(
+        `[CF-Solver] Fetched OK – HTTP ${res.status}, ` +
+        `HTML ${html.length} chars, URL ${url}`
       );
 
-      const data = res.data;
-
-      if (data.status === 'ok' && data.solution) {
-        const html = data.solution.response || '';
-        const cookies = {};
-        for (const c of data.solution.cookies || []) {
-          cookies[c.name] = c.value;
-        }
-
-        console.log(
-          `[FlareSolverr] OK – status ${data.solution.status}, ` +
-          `HTML ${html.length} chars, ${Object.keys(cookies).length} cookies, ` +
-          `URL ${data.solution.url}`
-        );
-
-        return {
-          success: data.solution.status >= 200 && data.solution.status < 400,
-          html,
-          cookies,
-          final_url: data.solution.url || url,
-          error: data.solution.status >= 400
-            ? `upstream ${data.solution.status}`
-            : null,
-        };
-      }
-
-      // FlareSolverr returned an error envelope
-      const msg = data.message || JSON.stringify(data);
-      console.warn(`[FlareSolverr] solve failed: ${msg}`);
-      return { success: false, html: null, cookies: {}, final_url: url, error: msg };
-
+      return {
+        success: true,
+        html,
+        cookies: this._parseCookies(session.cookieHeader),
+        final_url: res.request?.res?.responseUrl || url,
+        error: null,
+      };
     } catch (err) {
-      console.error(`[FlareSolverr] request error: ${err.message}`);
-      return { success: false, html: null, cookies: {}, final_url: url, error: err.message };
+      // If we got a 403, invalidate the session so the next call re-solves
+      if (err.response?.status === 403) {
+        this._session = null;
+        this._sessionExpiry = 0;
+      }
+      console.error(`[CF-Solver] Bypass error for ${url}: ${err.message}`);
+      return {
+        success: false,
+        html: null,
+        cookies: {},
+        final_url: url,
+        error: err.message,
+      };
     }
   }
 
@@ -123,7 +170,17 @@ class FilmanBypass {
 
   /* ------------------------------------------------------------------ */
 
-  /** No persistent state to tear down, but keep the interface. */
+  /** Parse "k1=v1; k2=v2" into { k1: v1, k2: v2 } */
+  _parseCookies(header) {
+    const cookies = {};
+    if (!header) return cookies;
+    for (const part of header.split(';')) {
+      const [k, ...v] = part.trim().split('=');
+      if (k) cookies[k.trim()] = v.join('=').trim();
+    }
+    return cookies;
+  }
+
   async close() {}
 }
 

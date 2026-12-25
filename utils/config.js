@@ -259,7 +259,7 @@ function applyConfigToEnv(cfg){
   process.env.DISABLE_4KHDHUB_URL_VALIDATION = cfg.disable4khdhubUrlValidation ? 'true':'false';
   process.env.ENABLE_PROXY = cfg.enableProxy ? 'true':'false';
   process.env.ENABLE_FILMAN_CLOUDFLARE_BYPASS = cfg.enableFilmanCloudflareBypass ? 'true':'false';
-  if (cfg.flaresolverrUrl) process.env.FLARESOLVERR_URL = cfg.flaresolverrUrl; else delete process.env.FLARESOLVERR_URL;
+  if (cfg.cfSolverUrl) process.env.CF_SOLVER_URL = cfg.cfSolverUrl; else delete process.env.CF_SOLVER_URL;
   if (cfg.providerCheckTmdbId) process.env.PROVIDER_CHECK_TMDB_ID = String(cfg.providerCheckTmdbId);
   else delete process.env.PROVIDER_CHECK_TMDB_ID;
   // Showbox specific
@@ -293,7 +293,7 @@ function loadConfig() {
     enablePStreamApi: process.env.ENABLE_PSTREAM_API,
     showboxCacheDir: process.env.SHOWBOX_CACHE_DIR || null,
     enableFilmanCloudflareBypass: process.env.ENABLE_FILMAN_CLOUDFLARE_BYPASS,
-    flaresolverrUrl: process.env.FLARESOLVERR_URL || null,
+    cfSolverUrl: process.env.CF_SOLVER_URL || null,
     // Proxy/env paths removed; always direct connections
     disableUrlValidation: process.env.DISABLE_URL_VALIDATION,
     disable4khdhubUrlValidation: process.env.DISABLE_4KHDHUB_URL_VALIDATION,
