@@ -13,18 +13,6 @@ const { resolveVidneoStreamUrl } = require('../utils/resolvers/vidneo');
 const { resolveFilemoonStreamUrl } = require('../utils/resolvers/filemoon');
 const { resolveHosterStreamUrl, playbackHeadersForEmbed } = require('../utils/resolvers');
 
-// Import Filman Cloudflare bypass
-let FilmanBypass;
-let filmanBypassError = null;
-try {
-  FilmanBypass = require('../utils/filmanBypass');
-  console.log('[Filman] Bypass module loaded successfully');
-} catch (error) {
-  filmanBypassError = error.message;
-  console.warn('[Filman] Bypass module not available:', error.message);
-  FilmanBypass = null;
-}
-
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const QUALITY_RANKS = {
@@ -547,51 +535,15 @@ function parseFilmanObejrzyjResults(html, hoster = 'vShare', isKidsOrAnimation =
 }
 
 /**
- * Scrape Filman aggregator for search query
+ * Scrape Filman aggregator for search query.
+ * Note: filman.cc is behind Cloudflare managed challenge. This will fail
+ * with 403 from datacenter IPs. Kept for environments with residential IPs.
  */
 async function scrapeFilman(query, options = {}) {
-  const { axiosInstance = axios, timeout = 6000, isKidsOrAnimation = false, useBypass = config.enableFilmanCloudflareBypass !== false } = options;
+  const { axiosInstance = axios, timeout = 6000, isKidsOrAnimation = false } = options;
   const searchUrl = `https://filman.cc/item?q=${encodeURIComponent(query)}`;
   
-  console.log(`[Filman] Scrape called with query: "${query}", useBypass: ${useBypass}`);
-  
   try {
-    // Try Cloudflare bypass if available and enabled
-    if (useBypass && FilmanBypass) {
-      try {
-        const bypass = new FilmanBypass({
-          cfSolverUrl: config.cfSolverUrl || undefined,
-        });
-        
-        // Check if bypass is available
-        const availability = await bypass.checkAvailability();
-        if (!availability.available) {
-          console.warn(`[Filman] Bypass not available: ${availability.error}. Falling back to direct request.`);
-          throw new Error('Bypass not available');
-        }
-        
-        console.log(`[Filman] Using FlareSolverr bypass for search: ${query}`);
-        const bypassResult = await bypass.search(query, { timeout: 60000 }); // 60 second timeout for bypass
-        
-        console.log(`[Filman] Bypass result: success=${bypassResult.success}, htmlSize=${bypassResult.html ? bypassResult.html.length : 0}`);
-        
-        if (bypassResult.success && bypassResult.html) {
-          // Parse the HTML from bypass
-          const streams = parseFilmanObejrzyjResults(bypassResult.html, 'Filman', isKidsOrAnimation);
-          console.log(`[Filman] Bypass parse found ${streams.length} streams`);
-          return streams;
-        } else {
-          console.warn(`[Filman] Cloudflare bypass failed for ${query}: ${bypassResult.error}. Falling back to direct request.`);
-          throw new Error('Bypass failed');
-        }
-      } catch (bypassError) {
-        console.warn(`[Filman] Cloudflare bypass attempt failed: ${bypassError.message}. Using direct request.`);
-        // Fall through to direct request
-      }
-    }
-    
-    // Fallback: Direct request (original behavior)
-    console.log(`[Filman] Using direct request for search: ${query}`);
     const res = await axiosInstance.get(searchUrl, {
       headers: {
         'User-Agent': DEFAULT_UA,
@@ -601,14 +553,13 @@ async function scrapeFilman(query, options = {}) {
       timeout: timeout,
       responseType: 'text'
     });
-    if (!res || !res.data) {
-      console.warn('[Filman] No response data from direct request');
+    if (!res || !res.data) return [];
+    return parseFilmanObejrzyjResults(res.data, 'Filman', isKidsOrAnimation);
+  } catch (err) {
+    if (err.response?.status === 403) {
+      // Cloudflare block — expected from datacenter IPs, don't spam logs
       return [];
     }
-    const streams = parseFilmanObejrzyjResults(res.data, 'Filman', isKidsOrAnimation);
-    console.log(`[Filman] Direct request parse found ${streams.length} streams`);
-    return streams;
-  } catch (err) {
     console.error(`[Filman] Scrape error for query "${query}":`, err.message);
     return [];
   }
@@ -790,7 +741,7 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
     console.log(`[Polish] Searching streams (animation/kids: ${isKidsOrAnimation}) with queries: ${searchQueries.slice(0, 3).join(', ')}`);
 
     const hasCustomScrapers = Array.isArray(effectiveCtx.scrapers);
-    const scrapers = effectiveCtx.scrapers || [scrapeCDA, scrapeVider, scrapeTVP, scrapeFilman];
+    const scrapers = effectiveCtx.scrapers || [scrapeCDA, scrapeVider, scrapeTVP];
     const timeout = effectiveCtx.timeout || 6000;
     const axiosInstance = effectiveCtx.axiosInstance || axios;
 

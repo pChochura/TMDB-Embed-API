@@ -1,8 +1,6 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
 const { scoreCandidate } = require('../../utils/titleMatch');
-const { resolveEkinoEmbed, isSolverAvailable } = require('../../utils/ekinoTurnstile');
-const { resolveHosterStreamUrl, playbackHeadersForEmbed } = require('../../utils/resolvers');
 
 const BASE_URL = 'https://ekino.ws';
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -275,44 +273,6 @@ async function searchEkino(params = {}, options = {}) {
       fallbackQuality
     });
     console.log(`[Ekino] Found ${streams.length} embeds`);
-
-    // Try to resolve embeds to actual hoster URLs via Turnstile solver
-    const solverUp = await isSolverAvailable();
-    if (solverUp && streams.length > 0) {
-      console.log(`[Ekino] Solver available, resolving up to 6 embeds…`);
-      const toResolve = streams.slice(0, 6); // limit parallel solves
-      const resolved = await Promise.allSettled(
-        toResolve.map(async (s) => {
-          try {
-            const hosterUrl = await resolveEkinoEmbed(s.url);
-            if (!hosterUrl) return;
-
-            // Try to resolve hoster URL to direct stream
-            let directUrl = hosterUrl;
-            try {
-              const resolved = await resolveHosterStreamUrl(hosterUrl, { timeout: 8000, axiosInstance });
-              if (resolved && resolved !== hosterUrl) {
-                directUrl = resolved;
-                s.headers = playbackHeadersForEmbed(hosterUrl);
-              }
-            } catch {
-              // Keep hoster URL as fallback
-            }
-            s.url = directUrl;
-            s._resolved = true;
-          } catch (err) {
-            console.warn(`[Ekino] Resolve failed for ${s.url}: ${err.message}`);
-          }
-        })
-      );
-      const resolvedCount = streams.filter(s => s._resolved).length;
-      console.log(`[Ekino] Resolved ${resolvedCount}/${toResolve.length} embeds to direct URLs`);
-      // Clean up internal flag
-      streams.forEach(s => delete s._resolved);
-    } else if (!solverUp) {
-      console.log('[Ekino] Solver not available, returning embed URLs as-is');
-    }
-
     return streams;
   } catch (err) {
     console.warn(`[Ekino] Error for "${queries[0]}":`, err.message);
