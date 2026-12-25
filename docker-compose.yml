@@ -7,8 +7,8 @@ services:
       - LOG_HTML=${FLARESOLVERR_LOG_HTML:-false}
       - CAPTCHA_SOLVER=${CAPTCHA_SOLVER:-none}
       - TZ=Europe/Warsaw
-    ports:
-      - "8191:8191"
+    expose:
+      - "8191"
     restart: unless-stopped
 
   tmdb-embed-api:
