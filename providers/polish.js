@@ -567,8 +567,8 @@ async function scrapeFilman(query, options = {}) {
           throw new Error('Bypass not available');
         }
         
-        console.log(`[Filman] Using Cloudflare bypass for search: ${query}`);
-        const bypassResult = await bypass.search(query, { timeout: 20000 }); // 20 second timeout for bypass
+        console.log(`[Filman] Using Playwright Cloudflare bypass for search: ${query}`);
+        const bypassResult = await bypass.search(query, { timeout: 60000 }); // 60 second timeout for bypass
         
         console.log(`[Filman] Bypass result: success=${bypassResult.success}, htmlSize=${bypassResult.html ? bypassResult.html.length : 0}`);
         

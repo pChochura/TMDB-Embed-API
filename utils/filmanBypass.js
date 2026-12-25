@@ -1,36 +1,92 @@
 /**
- * Node.js wrapper for filman.cc Cloudflare bypass using Python/pydoll
+ * Node.js wrapper for filman.cc Cloudflare bypass using Playwright
  */
 
-const { spawn } = require('child_process');
+const { chromium } = require('playwright-core');
 const path = require('path');
-const fs = require('fs').promises;
 
 class FilmanBypass {
   constructor() {
-    this.pythonScript = path.join(__dirname, 'filman_bypass.py');
+    this.browser = null;
+    this.context = null;
+    this.page = null;
   }
 
   /**
-   * Check if Python and pydoll are available
+   * Initialize Playwright browser
+   */
+  async initialize() {
+    if (this.browser) return;
+
+    try {
+      // Check if Chromium is available at system path
+      const chromiumPath = process.env.BROWSER_EXECUTABLE_PATH || '/usr/bin/chromium-browser';
+      
+      console.log(`[Filman] Initializing Playwright with Chromium at: ${chromiumPath}`);
+      
+      this.browser = await chromium.launch({
+        executablePath: chromiumPath,
+        headless: true,
+        args: [
+          '--no-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          '--disable-setuid-sandbox',
+          '--disable-extensions',
+          '--disable-background-networking',
+          '--disable-sync',
+          '--disable-translate',
+          '--metrics-recording-only',
+          '--no-first-run',
+          '--safebrowsing-disable-auto-update',
+          '--enable-automation',
+          '--password-store=basic',
+        ]
+      });
+
+      this.context = await this.browser.newContext({
+        viewport: { width: 1920, height: 1080 },
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        permissions: ['geolocation', 'notifications'],
+      });
+
+      this.page = await this.context.newPage();
+      
+      // Set network idle timeout
+      await this.page.setDefaultNavigationTimeout(60000);
+      
+      console.log('[Filman] Playwright initialized successfully');
+    } catch (error) {
+      console.error('[Filman] Failed to initialize Playwright:', error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * Check if Playwright is available
    */
   async checkAvailability() {
     try {
-      // Check if Python script exists
-      await fs.access(this.pythonScript);
+      const chromiumPath = process.env.BROWSER_EXECUTABLE_PATH || '/usr/bin/chromium-browser';
       
-      // Try to run a simple Python command
-      const result = await this._runPython(['--version']);
+      // Check if Chromium exists
+      const fs = require('fs');
+      if (!fs.existsSync(chromiumPath)) {
+        return {
+          available: false,
+          error: `Chromium not found at ${chromiumPath}`,
+          chromiumPath
+        };
+      }
+      
       return {
         available: true,
-        python: result.stdout?.trim() || 'Python available',
-        script: this.pythonScript
+        chromiumPath
       };
     } catch (error) {
       return {
         available: false,
-        error: error.message,
-        script: this.pythonScript
+        error: error.message
       };
     }
   }
@@ -42,45 +98,55 @@ class FilmanBypass {
    * @returns {Promise<Object>} Result with HTML and cookies
    */
   async bypassCloudflare(url, options = {}) {
-    const { timeout = 30000 } = options;
+    const { timeout = 60000 } = options;
+    
+    await this.initialize();
     
     try {
-      const result = await this._runPython([url], { timeout });
+      console.log(`[Filman] Navigating to ${url} with Playwright...`);
       
-      if (result.code !== 0) {
-        throw new Error(`Python script failed with code ${result.code}: ${result.stderr || result.stdout}`);
+      // Navigate to URL with extended timeout
+      await this.page.goto(url, { 
+        waitUntil: 'networkidle',
+        timeout: timeout
+      });
+      
+      console.log(`[Filman] Navigation complete. Current URL: ${this.page.url()}`);
+      
+      // Wait a bit for page to fully load and any JS to execute
+      await this.page.waitForTimeout(3000);
+      
+      // Get page HTML
+      const html = await this.page.content();
+      const finalUrl = this.page.url();
+      
+      // Get cookies
+      const cookies = await this.page.cookies();
+      const cookieDict = {};
+      for (const cookie of cookies) {
+        cookieDict[cookie.name] = cookie.value;
       }
       
-      // Parse JSON output
-      const output = result.stdout.trim();
+      console.log(`[Filman] Page loaded successfully. HTML size: ${html.length} chars`);
+      console.log(`[Filman] Cookies: ${Object.keys(cookieDict).length} found`);
       
-      // Find the JSON line (skip any print statements)
-      let jsonLine = '';
-      let lastLine = '';
-      for (const line of output.split('\n')) {
-        if (line.trim().startsWith('{')) {
-          jsonLine = line.trim();
-        }
-        lastLine = line.trim();
-      }
+      return {
+        success: true,
+        html: html,
+        cookies: cookieDict,
+        final_url: finalUrl,
+        error: null
+      };
       
-      // If we found a JSON line, use it; otherwise try the last line
-      const jsonToParse = jsonLine || lastLine;
-      
-      if (!jsonToParse || !jsonToParse.startsWith('{')) {
-        throw new Error(`No JSON output from Python script. Full stdout: ${output.substring(0, 500)}`);
-      }
-      
-      const data = JSON.parse(jsonToParse);
-      
-      if (!data.success) {
-        throw new Error(`Cloudflare bypass failed: ${data.error || 'Unknown error'}`);
-      }
-      
-      return data;
     } catch (error) {
-      console.error(`Filman bypass error for ${url}:`, error.message);
-      throw error;
+      console.error(`[Filman] Error during bypass:`, error.message);
+      return {
+        success: false,
+        error: error.message,
+        html: null,
+        cookies: {},
+        final_url: url
+      };
     }
   }
 
@@ -90,52 +156,26 @@ class FilmanBypass {
    * @returns {Promise<Object>} Search results
    */
   async search(query, options = {}) {
-    return this.bypassCloudflare(`search ${query}`, options);
+    const searchUrl = `https://filman.cc/item?q=${encodeURIComponent(query)}`;
+    return this.bypassCloudflare(searchUrl, options);
   }
 
   /**
-   * Run Python script with given arguments
-   * @private
+   * Close browser
    */
-  _runPython(args, options = {}) {
-    return new Promise((resolve, reject) => {
-      const { timeout = 60000 } = options;
-      
-      const pythonProcess = spawn('python3', [this.pythonScript, ...args], {
-        stdio: ['pipe', 'pipe', 'pipe'],
-        timeout,
-        env: { ...process.env, DISPLAY: process.env.DISPLAY || ':99' }
-      });
-      
-      let stdout = '';
-      let stderr = '';
-      
-      pythonProcess.stdout.on('data', (data) => {
-        stdout += data.toString();
-      });
-      
-      pythonProcess.stderr.on('data', (data) => {
-        stderr += data.toString();
-      });
-      
-      pythonProcess.on('close', (code) => {
-        resolve({ code, stdout, stderr });
-      });
-      
-      pythonProcess.on('error', (error) => {
-        reject(error);
-      });
-      
-      // Timeout handler
-      const timer = setTimeout(() => {
-        pythonProcess.kill('SIGTERM');
-        resolve({ code: -1, stdout, stderr: 'Timeout exceeded' });
-      }, timeout);
-      
-      pythonProcess.on('close', () => {
-        clearTimeout(timer);
-      });
-    });
+  async close() {
+    if (this.page) {
+      await this.page.close().catch(() => {});
+      this.page = null;
+    }
+    if (this.context) {
+      await this.context.close().catch(() => {});
+      this.context = null;
+    }
+    if (this.browser) {
+      await this.browser.close().catch(() => {});
+      this.browser = null;
+    }
   }
 }
 
