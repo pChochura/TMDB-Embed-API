@@ -5,6 +5,28 @@ const vidneoDirectCache = new Map();
 const VIDNEO_CACHE_TTL_MS = 60 * 60 * 1000;
 
 /**
+ * Vidneo answers 403 for media requested without a playback ticket (`pt`). Its playlists pass the ticket on
+ * to the variants and segments, so only the master URL needs it. Tickets last 12 h, longer than our caches.
+ * @returns {Promise<string|null>} The stream URL with a ticket, or null when Vidneo gave none
+ */
+async function addPlaybackTicket(streamUrl, embedUrl, { timeout, axiosInstance }) {
+  const res = await axiosInstance.get(new URL('/playback-ticket', embedUrl).href, {
+    params: { src: streamUrl },
+    headers: {
+      'User-Agent': DEFAULT_UA,
+      'Referer': embedUrl
+    },
+    timeout
+  });
+  const ticket = res?.data?.ticket;
+  if (!ticket || typeof ticket !== 'string') return null;
+
+  const url = new URL(streamUrl);
+  url.searchParams.set('pt', ticket);
+  return url.href;
+}
+
+/**
  * Resolve direct HLS m3u8 stream from a Vidneo embed URL
  * @param {string} embedUrl Vidneo embed URL (e.g. https://vidneo.cc/e/PWpcHW7wVgO)
  * @param {object} options
@@ -51,8 +73,10 @@ async function resolveVidneoStreamUrl(embedUrl, options = {}) {
       if (streamUrl.startsWith('/')) {
         streamUrl = new URL(streamUrl, embedUrl).href;
       }
-      vidneoDirectCache.set(videoId, { url: streamUrl, ts: Date.now() });
-      return streamUrl;
+      const playableUrl = await addPlaybackTicket(streamUrl, embedUrl, { timeout, axiosInstance });
+      if (!playableUrl) return embedUrl;
+      vidneoDirectCache.set(videoId, { url: playableUrl, ts: Date.now() });
+      return playableUrl;
     }
 
     return embedUrl;

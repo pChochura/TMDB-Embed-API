@@ -367,6 +367,7 @@ test('obejrzyj searchObejrzyj resolves Vidneo embed to direct HLS m3u8 stream', 
   const mockAxios = {
     get: async (url) => {
       if (url.includes('/search/')) return { data: mockSearchHtml };
+      if (url.endsWith('/playback-ticket')) return { data: { ticket: '123.abc' } };
       if (url.includes('vidneo.cc')) return { data: mockVidneoRsc };
       return { data: mockTitleHtml };
     }
@@ -380,7 +381,7 @@ test('obejrzyj searchObejrzyj resolves Vidneo embed to direct HLS m3u8 stream', 
   assert.equal(streams.length, 1);
   assert.equal(streams[0].name, 'Polish [Vidneo]');
   assert.ok(streams[0].title.includes('[PL Napisy]'));
-  assert.equal(streams[0].url, 'https://vidneo.cc/hls/cmwe9k0nc04nrqj0j6a6b90tv/master.m3u8');
+  assert.equal(streams[0].url, 'https://vidneo.cc/hls/cmwe9k0nc04nrqj0j6a6b90tv/master.m3u8?pt=123.abc');
   assert.equal(streams[0].quality, '1080p');
   assert.equal(streams[0].headers.Referer, 'https://vidneo.cc/');
 });
@@ -589,25 +590,29 @@ test('resolveCdaStreamUrl extracts direct manifest_apple HLS m3u8 playlist', asy
 test('resolveVidneoStreamUrl extracts direct HLS master.m3u8 and handles fallbacks', async () => {
   const mockRsc = `6:["$","div",null,{"className":"h-full w-full","children":["$","$L10","slug123",{"src":"/hls/test123hash/master.m3u8","title":"Test Movie"}]}]`;
   const mockAxios = {
-    get: async () => ({ data: mockRsc })
+    get: async (url) => (url.endsWith('/playback-ticket')
+      ? { data: { ticket: '123.abc' } }
+      : { data: mockRsc })
   };
 
   // 1. Resolve relative path to absolute URL
   const resolved = await resolveVidneoStreamUrl('https://vidneo.cc/e/slug123', { axiosInstance: mockAxios });
-  assert.equal(resolved, 'https://vidneo.cc/hls/test123hash/master.m3u8');
+  assert.equal(resolved, 'https://vidneo.cc/hls/test123hash/master.m3u8?pt=123.abc');
 
   // 2. Resolve HTML with escaped quotes
   const mockEscapedHtml = `self.__next_f.push([1,"6:[\\"$\\",\\"div\\",null,{\\"src\\":\\"/hls/escaped456/master.m3u8\\"}]"])`;
   const escapedAxios = {
-    get: async () => ({ data: mockEscapedHtml })
+    get: async (url) => (url.endsWith('/playback-ticket')
+      ? { data: { ticket: '123.abc' } }
+      : { data: mockEscapedHtml })
   };
   const resolvedEscaped = await resolveVidneoStreamUrl('https://vidneo.cc/e/slug456', { axiosInstance: escapedAxios });
-  assert.equal(resolvedEscaped, 'https://vidneo.cc/hls/escaped456/master.m3u8');
+  assert.equal(resolvedEscaped, 'https://vidneo.cc/hls/escaped456/master.m3u8?pt=123.abc');
 
   // 3. extractVidneo helper returns m3u8 and headers
   const extracted = await extractVidneo('https://vidneo.cc/e/slug123', { axiosInstance: mockAxios });
   assert.deepEqual(extracted, {
-    m3u8: 'https://vidneo.cc/hls/test123hash/master.m3u8',
+    m3u8: 'https://vidneo.cc/hls/test123hash/master.m3u8?pt=123.abc',
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       'Referer': 'https://vidneo.cc/'
@@ -626,6 +631,15 @@ test('resolveVidneoStreamUrl extracts direct HLS master.m3u8 and handles fallbac
   };
   const errFallback = await resolveVidneoStreamUrl('https://vidneo.cc/e/slugerr', { axiosInstance: errorAxios });
   assert.equal(errFallback, 'https://vidneo.cc/e/slugerr');
+
+  // 5. Without a ticket the stream answers 403, so it is not returned (or cached) as playable
+  const noTicketAxios = {
+    get: async (url) => (url.endsWith('/playback-ticket') ? { data: {} } : { data: mockEscapedHtml })
+  };
+  const noTicket = await resolveVidneoStreamUrl('https://vidneo.cc/e/slugnoticket', { axiosInstance: noTicketAxios });
+  assert.equal(noTicket, 'https://vidneo.cc/e/slugnoticket');
+  const retried = await resolveVidneoStreamUrl('https://vidneo.cc/e/slugnoticket', { axiosInstance: escapedAxios });
+  assert.equal(retried, 'https://vidneo.cc/hls/escaped456/master.m3u8?pt=123.abc');
 });
 
 test('deburrPolish strips Polish diacritics while preserving words and casing', () => {
