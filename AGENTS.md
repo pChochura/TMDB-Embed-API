@@ -2,4 +2,4 @@
 
 ## Deployment
 - Do NOT run deployments, webhook triggers, or publish scripts manually.
-- Deployments and Docker image builds are executed automatically via GitHub Actions upon pushing changes to `main`.
+- Dokploy builds and deploys automatically upon pushing changes to `main`. The GitHub Actions workflows are disabled.

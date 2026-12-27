@@ -121,7 +121,16 @@ docker run --name tmdb-embed -p 8787:8787 \
 
 After first login + save, the UI writes overrides into the mounted `user-config.json` so they persist across container restarts.
 
-### Free Render deployment
+### Deployment (Dokploy)
+
+The live API is deployed by [Dokploy](https://dokploy.com/): every push to `main` is built and deployed
+automatically. No GitHub Actions workflow is involved, so check the Dokploy dashboard for the build and
+deployment status.
+
+### Free Render deployment (alternative)
+
+The live API no longer uses Render, and the deploy workflow is disabled in this repository. To deploy
+your own copy there, follow these steps.
 
 The included [Render Blueprint](./render.yaml) creates a free Docker web service
 and disables Render's automatic deployments so that GitHub Actions controls
@@ -139,7 +148,8 @@ deployments instead.
 4. Copy the secret **Deploy Hook** from the service's **Settings** tab. In the
    GitHub repository, open **Settings → Secrets and variables → Actions** and
    add it as the repository secret `RENDER_DEPLOY_HOOK_URL`.
-5. Subsequent pushes to `main` run [Deploy to Render](./.github/workflows/deploy-render.yml).
+5. Enable the workflow in the **Actions** tab if it is disabled. Subsequent pushes to `main` then run
+   [Deploy to Render](./.github/workflows/deploy-render.yml).
    The workflow runs deployment authentication and streaming tests, then triggers the hook.
    The GitHub job confirms that Render accepted the request; check the Render
    dashboard for the actual build, deployment and health status. You can also
