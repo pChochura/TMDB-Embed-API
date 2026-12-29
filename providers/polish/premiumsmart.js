@@ -107,10 +107,7 @@ async function searchPremiumsmart(params = {}, options = {}) {
       return isTv ? itemIsSeries : !itemIsSeries;
     });
 
-    const matches = pickMatches(filtered, {
-      title: query,
-      year: params.year ? String(params.year) : undefined
-    });
+    const matches = pickMatches(filtered, { ...params, title: rawTitle });
 
     if (matches.length === 0) return [];
     const matchedItem = matches[0];

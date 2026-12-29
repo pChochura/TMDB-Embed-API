@@ -2,13 +2,12 @@ const axios = require('axios');
 const cheerio = require('cheerio');
 const { config } = require('../utils/config');
 const { getDetails, getPolishTitle } = require('../utils/tmdb');
-const { scoreCandidate } = require('../utils/titleMatch');
 const { getStremioBridgeStreams } = require('./stremiobridge');
 const { searchBajeczki24 } = require('./polish/bajeczki24');
 const { searchObejrzyj } = require('./polish/obejrzyj');
 const { searchPremiumsmart } = require('./polish/premiumsmart');
 const { searchEkino } = require('./polish/ekino');
-const { deburrPolish, cleanColonTitle, matchesQuery, pickMatches } = require('../utils/polishMatcher');
+const { deburrPolish, cleanColonTitle, matchesQuery, matchesUpload } = require('../utils/polishMatcher');
 const { resolveVidneoStreamUrl } = require('../utils/resolvers/vidneo');
 const { resolveFilemoonStreamUrl } = require('../utils/resolvers/filemoon');
 const { resolveHosterStreamUrl, playbackHeadersForEmbed } = require('../utils/resolvers');
@@ -745,6 +744,20 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
     const timeout = effectiveCtx.timeout || 6000;
     const axiosInstance = effectiveCtx.axiosInstance || axios;
 
+    const targetDuration = (details && (details.runtime ? details.runtime * 60 : (details.episode_run_time && details.episode_run_time[0] * 60))) ||
+      (effectiveCtx.runtime ? effectiveCtx.runtime * 60 : null) || null;
+
+    const targetQuery = {
+      title: polishTitle || title,
+      originalTitle: effectiveCtx.originalTitle || (details && (details.original_title || details.original_name)) || title,
+      aliases: [title],
+      year,
+      type: isTv ? 'series' : 'movie',
+      season: effectiveSeason != null ? parseInt(effectiveSeason, 10) : null,
+      episode: effectiveEpisode != null ? parseInt(effectiveEpisode, 10) : null,
+      duration: targetDuration,
+    };
+
     const scrapeTasks = [];
     // Check top 3 search queries
     for (const query of queriesToRun) {
@@ -756,6 +769,12 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
             isKidsOrAnimation,
             useBypass: scraper === scrapeFilman && config.enableFilmanCloudflareBypass !== false
           })
+            // These search free-form uploads; the catalogue scrapers below match titles themselves
+            .then((items) => (items || []).filter((item) => {
+              const matches = matchesUpload(targetQuery, item || {});
+              if (!matches) console.log(`[Polish] Discarding mismatched stream "${item?.title}"`);
+              return matches;
+            }))
             .catch(() => [])
         );
       }
@@ -802,19 +821,6 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
       );
     }
 
-    const targetDuration = (details && (details.runtime ? details.runtime * 60 : (details.episode_run_time && details.episode_run_time[0] * 60))) ||
-      (effectiveCtx.runtime ? effectiveCtx.runtime * 60 : null) || null;
-
-    const targetQuery = {
-      title: polishTitle || title,
-      originalTitle: effectiveCtx.originalTitle || (details && (details.original_title || details.original_name)) || title,
-      year,
-      type: isTv ? 'series' : 'movie',
-      season: effectiveSeason != null ? parseInt(effectiveSeason, 10) : null,
-      episode: effectiveEpisode != null ? parseInt(effectiveEpisode, 10) : null,
-      duration: targetDuration,
-    };
-
     const results = await Promise.allSettled(scrapeTasks);
     const combined = [];
     const seenUrls = new Set();
@@ -823,31 +829,6 @@ async function getPolishStreams(tmdbId, mediaType = 'movie', season = null, epis
       if (r.status === 'fulfilled' && Array.isArray(r.value)) {
         for (const item of r.value) {
           if (item && item.url && !seenUrls.has(item.url)) {
-            if (targetQuery.title) {
-              const seMatch = (item.title || '').match(/[sS](\d{1,2})[eE](\d{1,2})|(\d{1,2})x(\d{1,2})/);
-              const candSeason = seMatch ? parseInt(seMatch[1] || seMatch[3], 10) : null;
-              const candEpisode = seMatch ? parseInt(seMatch[2] || seMatch[4], 10) : null;
-              const yearMatch = (item.title || '').match(/\b(19\d\d|20\d\d)\b/);
-              const candYear = yearMatch ? parseInt(yearMatch[1], 10) : null;
-
-              const candidate = {
-                title: item.title,
-                year: candYear,
-                type: isTv ? 'series' : 'movie',
-                season: candSeason,
-                episode: candEpisode,
-                duration: item.duration || null,
-              };
-
-              const scored = scoreCandidate(targetQuery, candidate);
-              const wholeWord = scored.breakdown?.wholeWord ?? 1;
-              const startsWith = scored.breakdown?.startsWith ?? 1;
-              if (scored.disqualified || (!hasCustomScrapers && wholeWord === 0 && startsWith === 0)) {
-                console.log(`[Polish] Discarding mismatched stream "${item.title}": ${scored.disqualificationReason || 'no_title_match'}`);
-                continue;
-              }
-            }
-
             seenUrls.add(item.url);
             const tag = detectAudioTag(item.title || '', isKidsOrAnimation);
             const quality = item.quality || detectQuality(item.title || '');

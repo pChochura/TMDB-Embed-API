@@ -47,41 +47,16 @@ function detectObejrzyjAudioTag(v = {}, isKidsOrAnimation = false) {
 }
 
 /**
- * Parse Obejrzyj search results, matching by TMDB ID, IMDb ID, or title + year
+ * Parse Obejrzyj search results, matching by TMDB ID, IMDb ID, or title + year (see pickMatches)
  */
 function findBestObejrzyjItem(results = [], params = {}) {
   if (!Array.isArray(results) || results.length === 0) return null;
 
   const isTv = params.type === 'tv' || params.type === 'series';
 
-  // 1. High precision: match by TMDB ID if present
-  if (params.tmdbId) {
-    const tmdbStr = String(params.tmdbId);
-    const byTmdb = results.find((r) => String(r.tmdb_id) === tmdbStr);
-    if (byTmdb) return byTmdb;
-  }
-
-  // 2. High precision: match by IMDb ID if present
-  if (params.imdbId) {
-    const imdbClean = String(params.imdbId).replace(/^tt/, '');
-    const byImdb = results.find((r) => {
-      const curImdb = String(r.imdb_id || '').replace(/^tt/, '');
-      return curImdb && curImdb === imdbClean;
-    });
-    if (byImdb) return byImdb;
-  }
-
-  // 3. Fallback: filter by media type and match title + year
-  const filtered = results.filter((r) => {
-    const itemIsSeries = Boolean(r.is_series || r.type === 'series');
-    return isTv ? itemIsSeries : !itemIsSeries;
-  });
-
-  const query = cleanColonTitle(params.polishTitle || params.title || '');
-  const matches = pickMatches(filtered, {
-    title: query,
-    year: params.year ? String(params.year) : undefined
-  });
+  // TMDB numbers movies and series separately, so compare only entries of the same type
+  const sameType = results.filter((r) => Boolean(r.is_series || r.type === 'series') === isTv);
+  const matches = pickMatches(sameType, { ...params, title: params.polishTitle || params.title });
 
   return matches.length > 0 ? matches[0] : null;
 }
@@ -125,7 +100,7 @@ async function searchObejrzyj(params = {}, options = {}) {
         });
         const origData = extractBootstrapData(origRes.data);
         const origResults = origData?.loaders?.searchPage?.results || [];
-        matchedItem = findBestObejrzyjItem(origResults, { ...params, title: origQuery, polishTitle: query });
+        matchedItem = findBestObejrzyjItem(origResults, params);
       } catch {
         // ignore fallback search error
       }

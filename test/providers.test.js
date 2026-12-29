@@ -443,19 +443,19 @@ test('polish getPolishStreams handles mock scrapers, ranking, and error resilien
   const mockScraper1 = async () => [
     {
       name: 'Polish [CDA]',
-      title: 'Film [PL Napisy] - 1080p',
+      title: 'Podziemny krąg [PL Napisy] - 1080p',
       url: 'https://ebd.cda.pl/620x368/napisy1080',
       quality: '1080p'
     },
     {
       name: 'Polish [CDA]',
-      title: 'Film [PL Lektor] - 720p',
+      title: 'Podziemny krąg [PL Lektor] - 720p',
       url: 'https://ebd.cda.pl/620x368/lektor720',
       quality: '720p'
     },
     {
       name: 'Polish [CDA]',
-      title: 'Film [PL Lektor] - 1080p',
+      title: 'Podziemny krąg [PL Lektor] - 1080p',
       url: 'https://ebd.cda.pl/620x368/lektor1080',
       quality: '1080p'
     }
@@ -537,22 +537,22 @@ test('polish buildSearchQueries prioritizes Dubbing PL for kids/animation conten
 });
 
 test('polish ranks Dubbing first for kids movies and Lektor first for general movies', async () => {
-  const mockStreams = async () => [
+  const mockStreams = (film) => async () => [
     {
       name: 'Polish [CDA]',
-      title: 'Film [PL Lektor] - 1080p',
+      title: `${film} [PL Lektor] - 1080p`,
       url: 'https://ebd.cda.pl/620x368/lektor1080',
       quality: '1080p'
     },
     {
       name: 'Polish [CDA]',
-      title: 'Film [PL Dubbing] - 720p',
+      title: `${film} [PL Dubbing] - 720p`,
       url: 'https://ebd.cda.pl/620x368/dubbing720',
       quality: '720p'
     },
     {
       name: 'Polish [CDA]',
-      title: 'Film [PL Dubbing] - 1080p',
+      title: `${film} [PL Dubbing] - 1080p`,
       url: 'https://ebd.cda.pl/620x368/dubbing1080',
       quality: '1080p'
     }
@@ -563,7 +563,7 @@ test('polish ranks Dubbing first for kids movies and Lektor first for general mo
     title: 'Shrek',
     polishTitle: 'Shrek',
     isKids: true,
-    scrapers: [mockStreams]
+    scrapers: [mockStreams('Shrek')]
   });
 
   assert.equal(kidsRes[0].url, 'https://ebd.cda.pl/620x368/dubbing1080');
@@ -578,7 +578,7 @@ test('polish ranks Dubbing first for kids movies and Lektor first for general mo
     title: 'Fight Club',
     polishTitle: 'Podziemny krąg',
     isKids: false,
-    scrapers: [mockStreams]
+    scrapers: [mockStreams('Podziemny krąg')]
   });
 
   assert.equal(adultRes[0].url, 'https://ebd.cda.pl/620x368/lektor1080');

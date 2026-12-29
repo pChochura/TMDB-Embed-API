@@ -31,6 +31,8 @@ function baseNormalize(s) {
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .normalize('NFC')
+    // "ł" has no Unicode decomposition, so NFKD leaves it as is
+    .replace(/ł/g, 'l')
     .replace(/([a-z])\./g, '$1')
     .replace(/[^\p{L}\p{M}\p{N}_\s]/gu, ' ')
     .replace(/\s+/g, ' ')

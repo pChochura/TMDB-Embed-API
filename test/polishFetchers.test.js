@@ -5,7 +5,7 @@ const {
   cleanColonTitle,
   normalizePolish,
   matchesQuery,
-  pickMatches
+  pickMatches, matchesUpload
 } = require('../utils/polishMatcher');
 const {
   parseSearchResponse: parseBajeczkiSearch,
@@ -46,7 +46,7 @@ test('polishMatcher cleanColonTitle, normalizePolish, and matchesQuery operate c
   assert.equal(matchesQuery('Cudowne lata', 'Dune'), false);
 });
 
-test('polishMatcher pickMatches prioritizes exact year, allows ±1 year, and ranks by title length', () => {
+test('polishMatcher pickMatches keeps only the requested title, allows ±1 year, and trusts IDs', () => {
   const candidates = [
     { title: 'Diuna: Część druga', year: '2024' },
     { title: 'Diuna', year: '2021' },
@@ -54,10 +54,8 @@ test('polishMatcher pickMatches prioritizes exact year, allows ±1 year, and ran
     { title: 'Diuna Klasyk', year: '1984' }
   ];
 
-  // Exact year match (2024)
-  const match2024 = pickMatches(candidates, { title: 'Diuna', year: '2024' });
-  assert.equal(match2024.length, 2); // 2024 (rank 0) and 2025 (rank 1), 2021 and 1984 dropped (> 1 year diff)
-  assert.equal(match2024[0].year, '2024');
+  const part2 = pickMatches(candidates, { title: 'Diuna: Część druga', year: '2024' });
+  assert.deepEqual(part2.map((m) => m.year), ['2024']);
 
   // Exact year match (2021)
   const match2021 = pickMatches(candidates, { title: 'Diuna', year: '2021' });
@@ -67,6 +65,60 @@ test('polishMatcher pickMatches prioritizes exact year, allows ±1 year, and ran
   // A lone hit from another year is a different title; an unknown year is kept
   assert.deepEqual(pickMatches([{ title: 'Spirited Away', year: 2001 }], { title: 'Spirited', year: '2022' }), []);
   assert.equal(pickMatches([{ title: 'Spirited' }], { title: 'Spirited', year: '2022' }).length, 1);
+
+  // A sibling film released a year apart must not stand in for a missing one
+  const towers = { name: 'Władca Pierścieni: Dwie wieże', year: 2002, tmdb_id: 121 };
+  const fellowship = { title: 'Władca Pierścieni: Drużyna Pierścienia', year: 2001 };
+  assert.deepEqual(pickMatches([towers], fellowship), []);
+  assert.deepEqual(pickMatches([towers], { title: 'Two Towers', tmdbId: 121 }), [towers]);
+  assert.deepEqual(pickMatches([{ name: 'Diuna', tmdb_id: 1 }], { title: 'Diuna', tmdbId: 2 }), []);
+});
+
+test('matchesUpload tells the requested movie from other uploads', () => {
+  const check = (query, accepted, rejected) => {
+    for (const title of accepted) assert.equal(matchesUpload(query, { title }), true, `should accept: ${title}`);
+    for (const title of rejected) assert.equal(matchesUpload(query, { title }), false, `should reject: ${title}`);
+  };
+
+  check({ title: 'Kiler', originalTitle: 'Kiler', year: 1997, type: 'movie' }, [
+    '[PL Lektor] Kiler Cały film PL - Auto',
+    '[PL Lektor] Kiler [Rekonstrukcja HD] film PL - 720p',
+    'Kiler.1997.PL.1080p.BluRay.x264-GRUPA',
+    '1997 Kiler'
+  ], [
+    '[PL Lektor] Kiler-ów 2-óch - Auto',
+    '[PL Lektor] Kiler-ów 2-óch [Rekonstrukcja HD] film PL - 720p',
+    'Kiler ow 2 och Kilerow Dwoch 1999 Polski Film',
+    'Kiler 2',
+    'Kiler Wymiatacz (lektor PL) - 480p',
+    'Kiler S01E02',
+    'Kontakt (1997) lektor pl'
+  ]);
+
+  check({ title: 'Kiler-ów 2-óch', year: 1999, type: 'movie' },
+    ['Kiler-ów 2-óch', 'Kiler-ow 2 och 1999', 'Kiler-ów 2-óch / Kilerów Dwóch (1999) [PL]'],
+    ['Kiler Cały film PL', 'Kiler 1997']);
+
+  check({ title: 'Władca Pierścieni: Drużyna Pierścienia', originalTitle: 'The Lord of the Rings: The Fellowship of the Ring', year: 2001, type: 'movie' }, [
+    'Wladca Pierscieni Druzyna Pierscienia lektor',
+    'Władca Pierścieni Drużyna Pierścienia / The Lord of the Rings The Fellowship of the Ring PL'
+  ], ['Władca Pierścieni Dwie wieże', 'Władca Pierścieni Wojna Rohirrimów', 'The Lord of the Rings Ep3 Extended']);
+
+  check({ title: 'Diuna', originalTitle: 'Dune', year: 2021, type: 'movie' },
+    ['Dune 2021 3D 1080p BluRay DTS-p78 (2)', 'Diuna [2021 PL]'],
+    ['Diuna: Część druga (2024)', 'Diuna 1984']);
+  check({ title: 'Blade Runner 2049', year: 2017, type: 'movie' },
+    ['Blade Runner 2049 Lektor PL', 'Blade Runner 2049 (2017)'], ['Blade Runner 1982']);
+});
+
+test('matchesUpload reads the series name around the episode marker', () => {
+  const query = { title: 'Czarodziejki', originalTitle: 'Charmed', type: 'series', season: 5, episode: 17 };
+  for (const title of ['17 Czarodziejki_S05E17 _ Lektor PL', 'Charmed 5x17 Tytuł odcinka', 'Czarodziejki sezon 5 odcinek 17', 'S05E17 Czarodziejki']) {
+    assert.equal(matchesUpload(query, { title }), true, title);
+  }
+  for (const title of ['Czarodziejki S05E16', 'Czarodziejki sezon 4 odcinek 17', 'Xena S05E17 Lektor PL']) {
+    assert.equal(matchesUpload(query, { title }), false, title);
+  }
 });
 
 test('bajeczki24 parses Meilisearch hits and extracts embed URLs accurately', () => {

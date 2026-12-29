@@ -134,10 +134,7 @@ async function searchBajeczki24(params = {}, options = {}) {
     let allMatches = parseSearchResponse(data);
     let typeMatches = allMatches.filter((item) => item.type === mediaType);
 
-    let matches = pickMatches(typeMatches, {
-      title: query,
-      year: params.year ? String(params.year) : undefined
-    });
+    let matches = pickMatches(typeMatches, { ...params, title: primaryTitle });
 
     // Fallback: If no matches found with Polish title, try original/English title
     const altTitle = cleanColonTitle(params.originalTitle || params.title || '');
@@ -146,10 +143,7 @@ async function searchBajeczki24(params = {}, options = {}) {
         const altData = await apiSearch(altTitle, { timeout, axiosInstance });
         const altAllMatches = parseSearchResponse(altData);
         const altTypeMatches = altAllMatches.filter((item) => item.type === mediaType);
-        const altMatches = pickMatches(altTypeMatches, {
-          title: altTitle,
-          year: params.year ? String(params.year) : undefined
-        });
+        const altMatches = pickMatches(altTypeMatches, { ...params, title: primaryTitle });
         if (altMatches.length > 0) {
           matches = altMatches;
         }
