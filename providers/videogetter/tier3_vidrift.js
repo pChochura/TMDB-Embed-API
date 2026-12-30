@@ -1,6 +1,7 @@
 const axios = require('axios');
 const cfg = require('./config');
 const { getTmdbApiKey } = require('../../utils/tmdbKey');
+const { durationMatchesRuntime } = require('../../utils/streamValidator');
 
 const reEmbedMeta = /embedMeta\s*=\s*(\{.*?\});\s*(?:<\/script>|var\s+|const\s+|let\s+|\n)/s;
 
@@ -88,16 +89,6 @@ async function probeMp4Duration(url) {
   } catch {
     return null;
   }
-}
-
-/**
- * True when a file duration fits the TMDB runtime. Allows max(8 min, 10%)
- * difference for credits and different cuts.
- */
-function durationMatchesRuntime(durationSec, runtimeMin) {
-  if (!durationSec || !runtimeMin) return true;
-  const diffMin = Math.abs(durationSec / 60 - runtimeMin);
-  return diffMin <= Math.max(8, runtimeMin * 0.1);
 }
 
 /**
@@ -287,7 +278,6 @@ async function resolveTier3(tmdbId, mediaType = 'movie', season = 1, episode = 1
 module.exports = {
   resolveCineTV,
   parseMp4Duration,
-  durationMatchesRuntime,
   resolveVidrift,
   resolveTier3,
 };

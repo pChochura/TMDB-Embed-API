@@ -4,8 +4,8 @@ const axios = require('axios');
 const {
   resolveCineTV,
   parseMp4Duration,
-  durationMatchesRuntime,
 } = require('../providers/videogetter/tier3_vidrift');
+const { durationMatchesRuntime } = require('../utils/streamValidator');
 
 // Minimal MP4 header containing a version 0 mvhd box
 function mp4Header(durationSec, timescale = 1000) {
@@ -49,11 +49,14 @@ test('CineTV match validation', async (t) => {
     assert.equal(parseMp4Duration(Buffer.from('no movie header here')), null);
   });
 
-  await t.test('duration tolerance is max(8 min, 10%)', () => {
+  await t.test('duration tolerance is 5% short to 3 min long', () => {
     assert.equal(durationMatchesRuntime(112.6 * 60, 93), false);
     assert.equal(durationMatchesRuntime(137.7 * 60, 142), true);
     assert.equal(durationMatchesRuntime(81.5 * 60, 81), true);
     assert.equal(durationMatchesRuntime(null, 93), true);
+    // "Love Sarah" (664035) answered with other films of a similar length
+    assert.equal(durationMatchesRuntime(6055.6, 97), false);
+    assert.equal(durationMatchesRuntime(5888, 97), true);
   });
 
   await t.test('rejects Brave (62177) when the file is a 112-minute film', async () => {

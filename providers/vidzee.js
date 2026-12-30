@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { parseM3u8Duration, durationMatchesRuntime } = require('../utils/streamValidator');
 
 const API_BASE = process.env.VIDZEE_API_BASE || 'https://core.vidzee.wtf';
 const EMBED_ORIGIN = process.env.VIDZEE_EMBED_ORIGIN || 'https://player.vidzee.wtf';
@@ -59,6 +60,27 @@ function normalizeVidzeeStream(data, sr) {
   return results;
 }
 
+/**
+ * VidZee sometimes answers with a different film than the requested TMDB ID and
+ * sends no title, so compare the playlist length with the TMDB runtime.
+ * Fails open when the playlist cannot be read.
+ */
+async function matchesRuntime(stream, runtime, timeout) {
+  try {
+    const { data } = await axios.get(stream.url, {
+      headers: { 'User-Agent': DEFAULT_UA, ...stream.headers },
+      timeout,
+      responseType: 'text'
+    });
+    const durationSec = parseM3u8Duration(data);
+    if (durationMatchesRuntime(durationSec, runtime)) return true;
+    console.log(`[VidZee] "${stream.name}" runs ${(durationSec / 60).toFixed(1)} min, TMDB runtime is ${runtime} min; rejecting`);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 async function getVidzeeStreams(tmdbId, mediaType, season, episode, ctx = {}) {
   if (!tmdbId) {
     console.warn('[VidZee] tmdbId is required');
@@ -100,7 +122,10 @@ async function getVidzeeStreams(tmdbId, mediaType, season, episode, ctx = {}) {
         },
         timeout: timeoutMs
       });
-      return normalizeVidzeeStream(resp.data, sr);
+      const streams = normalizeVidzeeStream(resp.data, sr);
+      if (!isMovie || !ctx?.runtime) return streams;
+      const matches = await Promise.all(streams.map((stream) => matchesRuntime(stream, ctx.runtime, timeoutMs)));
+      return streams.filter((_, i) => matches[i]);
     } catch {
       // Individual server failures (e.g. 404, 502, timeout) should not break other servers
       return [];

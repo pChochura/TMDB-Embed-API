@@ -118,6 +118,32 @@ test('vidzee getVidzeeStreams handles mock server responses and network failures
   }
 });
 
+test('vidzee drops movies whose playlist length does not fit the TMDB runtime', async () => {
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/streams/')) {
+      const sr = new URL(req.url, 'http://localhost').searchParams.get('s');
+      return res.end(JSON.stringify({ url: `http://${req.headers.host}/${sr}.m3u8`, language: 'Hindi' }));
+    }
+    if (req.url === '/unreadable.m3u8') return res.writeHead(403).end();
+    const minutes = req.url === '/wrong.m3u8' ? 108.8 : 98;
+    res.end(`#EXTM3U\n${`#EXTINF:${minutes * 6},\nseg.ts\n`.repeat(10)}#EXT-X-ENDLIST`);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+  try {
+    const ctx = {
+      apiBase: `http://127.0.0.1:${server.address().port}`,
+      servers: ['right', 'wrong', 'unreadable']
+    };
+    const labels = async (...args) => (await getVidzeeStreams(...args)).map((s) => s.name.split(' ')[1]);
+    assert.deepEqual(await labels('664035', 'movie', null, null, { ...ctx, runtime: 97 }), ['right', 'unreadable']);
+    assert.equal((await labels('664035', 'movie', null, null, ctx)).length, 3);
+    assert.equal((await labels('1399', 'tv', 1, 1, { ...ctx, runtime: 45 })).length, 3);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test('remux utility checks ffmpeg presence, m3u8 entry parsing, and image header sniffing', () => {
   const isAvailable = isFfmpegAvailable();
   assert.equal(typeof isAvailable, 'boolean');

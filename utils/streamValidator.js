@@ -141,6 +141,18 @@ function parseM3u8Duration(text) {
 }
 
 /**
+ * True when a movie file's duration fits its TMDB runtime, for sources that may
+ * answer with a different film. Correct files run at most ~3 min long (logos,
+ * rounding) but can be ~5% short (PAL speed-up, trimmed credits). Unknown
+ * durations pass.
+ */
+function durationMatchesRuntime(durationSec, runtimeMin) {
+  if (!durationSec || !runtimeMin) return true;
+  const durationMin = durationSec / 60;
+  return durationMin >= runtimeMin * 0.95 && durationMin <= runtimeMin + 3;
+}
+
+/**
  * Extract the first variant playlist URL from a master M3U8 playlist
  */
 function extractFirstVariantUrl(m3u8Text, masterUrl) {
@@ -501,6 +513,7 @@ module.exports = {
   checkGenericEmbedHtml,
   checkM3u8Content,
   parseM3u8Duration,
+  durationMatchesRuntime,
   extractFirstVariantUrl,
   clearValidationCache,
   getValidationCacheStats,

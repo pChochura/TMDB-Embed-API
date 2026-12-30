@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - **YouTube extraction**: `GET /api/youtube/extract?url=...` returns the streams of a YouTube video, extracted by NewPipe Extractor in a Java helper process (`newpipe/`). The Docker image now includes a Java runtime.
 
 ### Fixed
+- **VidZee / VideoGetter (CineTV) wrong films**: both can answer a TMDB ID with a different film. Movie files must now run between 5% shorter and 3 minutes longer than the TMDB runtime (VidZee was unchecked; CineTV allowed 8 minutes or 10%).
 - **`/ts-proxy`**: the upstream download ends when the client disconnects.
 - **4KHDHub HubCloud links**: the "Download File" button points at a `hbplay.pages.dev/?u=<base64>` wrapper page, which players cannot open. The provider now unwraps it to the signed direct file URL and uses the decoded filename. Presigned `r2.cloudflarestorage.com` URLs skip the HEAD-based validation, since they are only valid for GET.
 - **4KHDHub Pixeldrain links**: Pixeldrain is no longer a trusted host. Each link is probed with a 1 KB ranged GET and dropped if Pixeldrain answers with an error (e.g. `hotlink_detected`), an error status or an HTML page. The probe also runs when `DISABLE_4KHDHUB_URL_VALIDATION=true`.
